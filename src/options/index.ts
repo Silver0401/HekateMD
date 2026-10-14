@@ -1,11 +1,17 @@
 import "../ui.css";
 import { APP_IDS, APP_REGISTRY, type AppId } from "../apps/registry";
 import type { AuthStatus, InternalMessage } from "../shared/internal";
+import { importLearnedConnectors, listLearnedConnectors, removeLearnedConnector, renameLearnedConnector, type LearnedConnector } from "../connectors/learned-store";
 
 const appsContainer = document.querySelector<HTMLDivElement>("#apps")!;
 const feedback = document.querySelector<HTMLParagraphElement>("#feedback")!;
+const connectorsContainer = document.querySelector<HTMLDivElement>("#connectors")!;
 
 void render();
+void renderConnectors();
+
+document.querySelector("#export-connectors")!.addEventListener("click", () => void exportConnectors());
+document.querySelector<HTMLInputElement>("#import-connectors")!.addEventListener("change", (event) => void importConnectors(event));
 
 async function render(): Promise<void> {
   const response = (await send({ type: "auth:list" })) as { ok: boolean; apps: AuthStatus[] };
@@ -42,6 +48,84 @@ function createAppSection(app: AppId, status?: AuthStatus): HTMLElement {
   section.querySelector("form")!.addEventListener("submit", handleSave);
   section.querySelector("[data-remove]")!.addEventListener("click", () => void handleRemove(app));
   return section;
+}
+
+async function renderConnectors(): Promise<void> {
+  const connectors = await listLearnedConnectors();
+  if (connectors.length === 0) {
+    connectorsContainer.innerHTML = '<p class="empty-state">Todavía no hay conectores aprendidos.</p>';
+    return;
+  }
+  connectorsContainer.replaceChildren(...connectors.map(createConnectorRow));
+}
+
+function createConnectorRow(connector: LearnedConnector): HTMLElement {
+  const row = document.createElement("article");
+  row.className = "connector-row";
+  const info = document.createElement("div");
+  const title = document.createElement("h3");
+  const location = document.createElement("p");
+  title.textContent = connector.name;
+  location.textContent = `${connector.host}${connector.path}`;
+  info.append(title, location);
+
+  const actions = document.createElement("div");
+  actions.className = "connector-actions";
+  actions.append(
+    connectorButton("Renombrar", async () => {
+      const name = prompt("Nuevo nombre del conector", connector.name);
+      if (name === null) return;
+      await renameLearnedConnector(connector.id, name);
+      feedback.textContent = "Conector renombrado.";
+      await renderConnectors();
+    }),
+    connectorButton("Borrar", async () => {
+      if (!confirm(`¿Borrar el conector ${connector.name}?`)) return;
+      await removeLearnedConnector(connector.id);
+      feedback.textContent = "Conector eliminado.";
+      await renderConnectors();
+    })
+  );
+  row.append(info, actions);
+  return row;
+}
+
+function connectorButton(label: string, action: () => Promise<void>): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.className = "text-button";
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", () => void action().catch(showError));
+  return button;
+}
+
+async function exportConnectors(): Promise<void> {
+  const blob = new Blob([JSON.stringify(await listLearnedConnectors(), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "hekate-conectores.json";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function importConnectors(event: Event): Promise<void> {
+  const input = event.currentTarget as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const count = await importLearnedConnectors(JSON.parse(await file.text()));
+    feedback.textContent = `${count} conectores importados.`;
+    await renderConnectors();
+  } catch (error) {
+    showError(error);
+  } finally {
+    input.value = "";
+  }
+}
+
+function showError(error: unknown): void {
+  feedback.textContent = error instanceof Error ? error.message : "La operación no pudo completarse.";
 }
 
 async function handleSave(event: SubmitEvent): Promise<void> {

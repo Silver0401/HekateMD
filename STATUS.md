@@ -4,19 +4,19 @@
 
 ## Estado actual
 
-Fase 1 en ejecución. El scaffold ya está bajo Git y Cronos tiene autorizados sus tres orígenes reales (producción, Vercel y localhost); el modo aprender está en desarrollo.
+Fase 1 en ejecución. Hekate ya autoriza los tres orígenes de Cronos y permite aprender, administrar y ejecutar conectores genéricos por host+ruta sin `<all_urls>`. Falta integrar el cliente y botón de Cronos.
 
 ## Verificación
 
 - `npm run typecheck`: correcto.
-- `npm test`: 1 prueba aprobada.
+- `npm test`: 5 pruebas aprobadas.
 - `npm run build`: correcto; manifest y todos sus puntos de entrada existen en `dist/`.
 - `npm audit --omit=dev`: 0 vulnerabilidades.
 
 ## Siguiente acción
 
-Implementar el modo aprender y la administración de conectores genéricos sin ampliar `host_permissions`.
+Integrar el cliente de Hekate en la vista de expediente de Cronos y completar la prueba de extremo a extremo.
 
 ## Bloqueadores
 
-Ninguno técnico. El DOM de los portales destino se resolverá mediante conectores aprendidos por el usuario.
+Ninguno técnico. Por diseño, si se revoca la concesión temporal de `activeTab`, el usuario debe volver a abrir el popup de HEKATE sobre la pestaña destino antes de llenar.

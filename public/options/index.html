@@ -19,6 +19,20 @@
       <div id="apps" class="app-list"></div>
       <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
 
+      <section class="connector-settings" aria-labelledby="connectors-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="connectors-title">Conectores aprendidos</h2>
+            <p>Administra los formularios guardados en este navegador.</p>
+          </div>
+          <div class="connector-tools">
+            <button id="export-connectors" class="secondary" type="button">Exportar JSON</button>
+            <label class="file-button">Importar JSON<input id="import-connectors" type="file" accept="application/json,.json" /></label>
+          </div>
+        </div>
+        <div id="connectors" class="connector-list"></div>
+      </section>
+
       <aside class="security-note">
         <h2>Seguridad local</h2>
         <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE no registra datos de pacientes ni los envía a servicios externos.</p>

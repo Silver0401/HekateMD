@@ -56,3 +56,15 @@ Se consideran controles de aceptación del scaffold `tsc --noEmit`, una prueba e
 Cronos puede iniciar mensajes desde `https://www.cronosmd.com`, `https://cronos-frontend-three.vercel.app` y, solo para desarrollo, `http://localhost:3000`. El registro acepta varios orígenes exactos por aplicación y el manifest replica la misma lista en `externally_connectable`.
 
 Temis y Hermes siguen registrados con dominios `.example` marcados como placeholders. No deben considerarse integraciones habilitadas hasta sustituirlos por sus orígenes reales.
+
+## 2026-10-14 - Conectores aprendidos con `activeTab`
+
+Los destinos cuyo DOM aún no conocemos se configuran desde el popup mediante un gesto explícito del usuario. `activeTab` permite inyectar el content script en esa pestaña, incluso en una intranet HTTP, sin declarar `<all_urls>` ni ampliar `host_permissions`.
+
+El conector persiste solo host, ruta, nombre, tipos de campo y localizadores; nunca valores ni payloads. Los localizadores conservan alternativas en orden `id`, `name`, `aria-label`, texto de `label` y selector CSS estructural. El matching de ruta es exacto salvo la diagonal final.
+
+Como consecuencia del permiso temporal, el llenado requiere que la ruta destino siga abierta con la concesión de `activeTab`; si Chrome ya no expone esa pestaña al worker, el usuario debe abrirla y activar HEKATE desde su popup. Se prefirió esta interacción explícita sobre un permiso global permanente.
+
+## 2026-10-14 - Protocolo v1 operativo
+
+El protocolo externo usa las acciones `ping`, `list-connectors` y `fill`. Acepta `version` y `requestId` opcionales para que el cliente mínimo envíe `{ app, action, target, payload, token }`; el worker normaliza ambos campos. `ping` comprueba instalación sin token, mientras que listado y llenado exigen el token manual vigente.

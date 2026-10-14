@@ -7,10 +7,16 @@
 - Se inicializó Git y se registró el scaffold sin modificaciones en el commit base.
 - Se autorizaron los orígenes de producción, Vercel y desarrollo local de Cronos tanto en el registro como en `externally_connectable`.
 - Temis y Hermes permanecen registrados y sus orígenes se documentaron como placeholders.
+- Se agregó el modo aprender desde el popup usando exclusivamente `activeTab` y `scripting`.
+- El overlay permite asignar claves de payload a inputs, selects, radios, checkboxes, textareas y fechas.
+- Los conectores se guardan por host+ruta con selectores alternativos y pueden listarse, renombrarse, exportarse, importarse y borrarse desde Opciones.
+- El llenado aprendido dispara `input`, `change` y `blur`, y nunca envía el formulario.
+- El router ahora ofrece `ping`, `list-connectors` y `fill` a clientes externos.
+- Se agregaron pruebas unitarias del generador de selectores y del matching host+ruta.
 
 ### En progreso
 
-- Modo aprender y gestión de conectores aprendidos.
+- Cliente de Cronos y guía de uso completa.
 
 ## 2026-10-14 - Inicio del proyecto
 

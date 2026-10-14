@@ -1,6 +1,7 @@
 import { APP_IDS, isAllowedAppOrigin, isAppId } from "../apps/registry";
 import { getAuthStatus, removeToken, setToken, verifyToken } from "../auth/token-store";
 import { getConnectorTarget } from "../connectors/registry";
+import { connectorMatchesUrl, getLearnedConnector, listLearnedConnectors, toPublicConnector } from "../connectors/learned-store";
 import type { InternalMessage } from "../shared/internal";
 import {
   PROTOCOL_VERSION,
@@ -42,10 +43,16 @@ async function handleExternal(message: unknown, sender: chrome.runtime.MessageSe
     return failure(request.requestId, "ORIGIN_NOT_ALLOWED", "El origen no está autorizado para esta aplicación.");
   }
 
-  const auth = await verifyToken(request.app, request.auth?.token);
+  if (request.action === "ping") return { ok: true, requestId: request.requestId, data: { action: "ping", installed: true } };
+
+  const auth = await verifyToken(request.app, request.token);
   if (auth === "expired") return failure(request.requestId, "AUTH_EXPIRED", "El token de la aplicación venció.");
   if (auth !== "valid") return failure(request.requestId, "AUTH_REQUIRED", "La autenticación de la aplicación falló.");
 
+  if (request.action === "list-connectors") {
+    const connectors = (await listLearnedConnectors()).map(toPublicConnector);
+    return { ok: true, requestId: request.requestId, data: { action: "list-connectors", connectors } };
+  }
   return dispatch(request);
 }
 
@@ -84,7 +91,7 @@ async function runDemo(): Promise<RouterResponse> {
     version: PROTOCOL_VERSION,
     requestId: crypto.randomUUID(),
     app: "cronos",
-    action: "fill-form",
+    action: "fill",
     target: "demo-patient-form",
     payload: DEMO_PAYLOAD
   };
@@ -94,13 +101,15 @@ async function runDemo(): Promise<RouterResponse> {
 }
 
 async function dispatch(request: RouterRequest, preferredTabId?: number): Promise<RouterResponse> {
+  if (!request.target || !request.payload) return failure(request.requestId, "INVALID_MESSAGE", "El llenado requiere destino y payload.");
   const target = getConnectorTarget(request.target);
-  if (!target) return failure(request.requestId, "TARGET_NOT_FOUND", "No existe un conector para el destino solicitado.");
+  const learned = target ? null : await getLearnedConnector(request.target);
+  if (!target && !learned) return failure(request.requestId, "TARGET_NOT_FOUND", "No existe un conector para el destino solicitado.");
 
-  const tab = preferredTabId === undefined ? await findTargetTab(target.hostPatterns) : await chrome.tabs.get(preferredTabId);
-  if (!tab?.id) return failure(request.requestId, "TARGET_NOT_FOUND", "Abre el sistema destino en una pestaña e inténtalo de nuevo.");
+  const tab = preferredTabId === undefined ? (target ? await findTargetTab(target.hostPatterns) : await findLearnedTab(learned!)) : await chrome.tabs.get(preferredTabId);
+  if (!tab?.id) return failure(request.requestId, "TARGET_NOT_FOUND", learned ? "Abre la ruta aprendida, activa HEKATE en esa pestaña e inténtalo de nuevo." : "Abre el sistema destino en una pestaña e inténtalo de nuevo.");
 
-  const contentMessage = { type: "connector:fill", target: request.target, payload: request.payload };
+  const contentMessage = { type: "connector:fill", target: request.target, payload: request.payload, ...(learned ? { connector: learned } : {}) };
 
   try {
     let result: { ok: boolean; fieldsFilled?: number; message?: string };
@@ -114,10 +123,22 @@ async function dispatch(request: RouterRequest, preferredTabId?: number): Promis
     if (!result.ok || result.fieldsFilled === undefined) {
       return failure(request.requestId, "CONNECTOR_ERROR", result.message ?? "El conector no pudo rellenar el formulario.");
     }
-    return { ok: true, requestId: request.requestId, data: { target: request.target, fieldsFilled: result.fieldsFilled } };
+    return { ok: true, requestId: request.requestId, data: { action: "fill", target: request.target, fieldsFilled: result.fieldsFilled } };
   } catch {
     return failure(request.requestId, "CONNECTOR_ERROR", "No fue posible ejecutar el conector en la página destino.");
   }
+}
+
+async function findLearnedTab(connector: NonNullable<Awaited<ReturnType<typeof getLearnedConnector>>>): Promise<chrome.tabs.Tab | null> {
+  const tabs = await chrome.tabs.query({});
+  return tabs.find((tab) => {
+    if (!tab.url || tab.id === undefined) return false;
+    try {
+      return connectorMatchesUrl(connector, new URL(tab.url));
+    } catch {
+      return false;
+    }
+  }) ?? null;
 }
 
 async function findTargetTab(hostPatterns: string[]): Promise<chrome.tabs.Tab | null> {

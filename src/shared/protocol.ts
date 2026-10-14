@@ -1,7 +1,8 @@
 import { isAppId, type AppId } from "../apps/registry";
+import type { PublicLearnedConnector } from "../connectors/learned-store";
 
 export const PROTOCOL_VERSION = 1 as const;
-export const ROUTER_ACTIONS = ["fill-form"] as const;
+export const ROUTER_ACTIONS = ["ping", "list-connectors", "fill"] as const;
 
 export type RouterAction = (typeof ROUTER_ACTIONS)[number];
 
@@ -10,11 +11,9 @@ export interface RouterRequest {
   requestId: string;
   app: AppId;
   action: RouterAction;
-  target: string;
-  payload: Record<string, unknown>;
-  auth?: {
-    token: string;
-  };
+  target?: string;
+  payload?: Record<string, unknown>;
+  token?: string;
 }
 
 export type RouterErrorCode =
@@ -27,7 +26,9 @@ export type RouterErrorCode =
   | "INTERNAL_ERROR";
 
 export type RouterResponse =
-  | { ok: true; requestId: string; data: { target: string; fieldsFilled: number } }
+  | { ok: true; requestId: string; data: { action: "ping"; installed: true } }
+  | { ok: true; requestId: string; data: { action: "list-connectors"; connectors: PublicLearnedConnector[] } }
+  | { ok: true; requestId: string; data: { action: "fill"; target: string; fieldsFilled: number } }
   | { ok: false; requestId: string; error: { code: RouterErrorCode; message: string } };
 
 type ParseResult =
@@ -39,39 +40,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function parseRouterRequest(input: unknown): ParseResult {
-  const requestId = isRecord(input) && typeof input.requestId === "string" ? input.requestId : "desconocida";
+  const requestId = isRecord(input) && typeof input.requestId === "string" ? input.requestId : crypto.randomUUID();
 
   if (!isRecord(input)) return { ok: false, requestId, message: "El mensaje debe ser un objeto." };
-  if (input.version !== PROTOCOL_VERSION) return { ok: false, requestId, message: "Versión de protocolo no compatible." };
-  if (typeof input.requestId !== "string" || input.requestId.length < 8 || input.requestId.length > 128) {
+  if (input.version !== undefined && input.version !== PROTOCOL_VERSION) return { ok: false, requestId, message: "Versión de protocolo no compatible." };
+  if (input.requestId !== undefined && (typeof input.requestId !== "string" || input.requestId.length < 8 || input.requestId.length > 128)) {
     return { ok: false, requestId, message: "requestId no es válido." };
   }
   if (!isAppId(input.app)) return { ok: false, requestId, message: "La aplicación no está registrada." };
   if (typeof input.action !== "string" || !ROUTER_ACTIONS.includes(input.action as RouterAction)) {
     return { ok: false, requestId, message: "La acción no está soportada." };
   }
-  if (typeof input.target !== "string" || input.target.length === 0) {
-    return { ok: false, requestId, message: "El destino es obligatorio." };
+  if (input.action === "fill") {
+    if (typeof input.target !== "string" || input.target.length === 0) return { ok: false, requestId, message: "El destino es obligatorio." };
+    if (!isRecord(input.payload)) return { ok: false, requestId, message: "El payload debe ser un objeto." };
   }
-  if (!isRecord(input.payload)) return { ok: false, requestId, message: "El payload debe ser un objeto." };
-
-  let auth: RouterRequest["auth"];
-  if (input.auth !== undefined) {
-    if (!isRecord(input.auth) || typeof input.auth.token !== "string" || input.auth.token.length < 16) {
-      return { ok: false, requestId, message: "La credencial no es válida." };
-    }
-    auth = { token: input.auth.token };
-  }
+  if (input.token !== undefined && (typeof input.token !== "string" || input.token.length < 16)) return { ok: false, requestId, message: "La credencial no es válida." };
 
   const value: RouterRequest = {
     version: PROTOCOL_VERSION,
-    requestId: input.requestId,
+    requestId,
     app: input.app,
-    action: input.action as RouterAction,
-    target: input.target,
-    payload: input.payload
+    action: input.action as RouterAction
   };
 
-  if (auth) value.auth = auth;
+  if (typeof input.target === "string") value.target = input.target;
+  if (isRecord(input.payload)) value.payload = input.payload;
+  if (typeof input.token === "string") value.token = input.token;
   return { ok: true, value };
 }

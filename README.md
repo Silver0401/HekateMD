@@ -6,7 +6,7 @@ HEKATE no es un backend ni evita las políticas de red del equipo. Ejecuta autom
 
 ## Estado
 
-Este repositorio contiene un scaffold funcional con un conector demostrativo. Los dominios `.example`, tokens y datos del demo son ficticios. No uses información real de pacientes en la demostración.
+Este repositorio contiene una extensión funcional con un conector demostrativo y conectores genéricos aprendidos por el usuario. Los dominios de Temis y Hermes, los tokens y los datos del demo son ficticios. No uses información real de pacientes en la demostración.
 
 ## Arquitectura
 
@@ -27,9 +27,9 @@ Pestaña HTTPS autorizada
 - `src/shared/protocol.ts`: contrato común y validación en la frontera.
 - `src/background/index.ts`: entrada externa, autenticación, selección de pestaña e inyección.
 - `src/content/index.ts`: selecciona el conector compatible y ejecuta el llenado.
-- `src/connectors/`: interfaz, registro y conector demo.
-- `src/popup/`: estado del router y flujo demostrativo.
-- `src/options/`: registro y eliminación de tokens por app.
+- `src/connectors/`: interfaz, registro, conector demo y almacenamiento de conectores aprendidos.
+- `src/popup/`: estado del router, activación del modo aprender y flujo demostrativo.
+- `src/options/`: tokens y administración de conectores aprendidos.
 - `public/demo/form.html`: formulario local para probar el recorrido completo sin PHI.
 
 ## Requisitos
@@ -63,7 +63,7 @@ npm run dev
 3. Activa **Modo de desarrollador**.
 4. Selecciona **Cargar extensión sin empaquetar**.
 5. Elige `/Users/ismaelmc/Documents/hekate/dist`.
-6. Abre el popup de HEKATE y pulsa **Abrir y rellenar demo**.
+6. Abre el popup de HEKATE y pulsa **Abrir y rellenar demo** para comprobar la instalación.
 
 Para probar una app web real, esa app necesita conocer el ID que Chrome asignó a la extensión desempaquetada. No se publica ni se sube este scaffold a Chrome Web Store.
 
@@ -73,10 +73,10 @@ Para probar una app web real, esa app necesita conocer el ID que Chrome asignó 
 |---|---|
 | `storage` | Guardar tokens manuales y su fecha de expiración en `chrome.storage.local`. |
 | `scripting` | Inyectar el content script empaquetado cuando una pestaña destino aún no lo tiene. |
-| `activeTab` | Autorizar acciones iniciadas explícitamente desde el popup sobre la pestaña activa. |
-| `host_permissions` | Buscar e inyectar solo en los hosts de destino enumerados; nunca se usa `<all_urls>`. |
+| `activeTab` | Aprender y operar sobre cualquier formulario que el usuario active explícitamente desde el popup, incluidas intranets `10.x.x.x`. |
+| `host_permissions` | Mantener únicamente conectores estáticos enumerados; los conectores aprendidos no amplían esta lista. |
 
-Los placeholders actuales son `https://expediente-local.example/*` y `https://salud.gob.example/*`. Sustitúyelos por dominios reales y exactos antes de integrar un portal.
+Los placeholders de conectores estáticos son `https://expediente-local.example/*` y `https://salud.gob.example/*`. El modo aprender no los necesita y nunca agrega `<all_urls>`.
 
 `externally_connectable` no es un permiso general: restringe qué páginas pueden enviar mensajes al service worker. Sus patrones deben permanecer sincronizados con los orígenes de `src/apps/registry.ts`.
 
@@ -86,49 +86,56 @@ Las tres apps envían el mismo objeto:
 
 ```ts
 interface RouterRequest {
-  version: 1;
-  requestId: string;
+  version?: 1;
+  requestId?: string;
   app: "cronos" | "temis" | "hermes";
-  action: "fill-form";
-  target: string;
-  payload: Record<string, unknown>;
-  auth?: { token: string };
+  action: "ping" | "list-connectors" | "fill";
+  target?: string;
+  payload?: Record<string, unknown>;
+  token?: string;
 }
 ```
 
 | Campo | Contrato |
 |---|---|
-| `version` | Versión numérica del protocolo. Actualmente `1`. |
-| `requestId` | Identificador único de 8 a 128 caracteres para correlacionar la respuesta. |
+| `version` | Versión numérica opcional. Si se envía, debe ser `1`. |
+| `requestId` | Identificador opcional de 8 a 128 caracteres; HEKATE genera uno si falta. |
 | `app` | ID registrado de la aplicación origen. Debe coincidir con el origen web remitente. |
-| `action` | Operación solicitada. El scaffold implementa `fill-form`. |
-| `target` | ID del conector, por ejemplo `demo-patient-form`. |
-| `payload` | Datos que el conector valida y mapea; no se guardan ni se escriben en logs. |
-| `auth.token` | Token manual compartido con la app. Es obligatorio para mensajes externos. |
+| `action` | `ping` detecta la extensión, `list-connectors` lista destinos aprendidos y `fill` rellena uno. |
+| `target` | ID del conector; obligatorio para `fill`. |
+| `payload` | Datos del formulario; obligatorio para `fill`, nunca se guarda ni se escribe en logs. |
+| `token` | Token manual compartido; obligatorio para listar y llenar. |
 
 Ejemplo desde una app permitida:
 
 ```ts
 const response = await chrome.runtime.sendMessage(EXTENSION_ID, {
-  version: 1,
-  requestId: crypto.randomUUID(),
   app: "cronos",
-  action: "fill-form",
-  target: "demo-patient-form",
+  action: "fill",
+  target: "learned-...",
   payload: {
-    patient: {
-      fullName: "Paciente de prueba",
-      curp: "CURP_DE_PRUEBA_001",
-      birthDate: "1990-01-01",
-      sex: "other"
-    },
-    encounter: { reason: "Prueba de integración" }
+    nombre: "Paciente",
+    apellidos: "De prueba",
+    fechaNacimiento: "1990-01-01",
+    sexo: "other",
+    curp: "CURP_DE_PRUEBA_001"
   },
-  auth: { token: TOKEN_CONFIGURADO_EN_HEKATE }
+  token: TOKEN_CONFIGURADO_EN_HEKATE
 });
 ```
 
-La respuesta es discriminada por `ok`. Los errores usan códigos estables como `INVALID_MESSAGE`, `ORIGIN_NOT_ALLOWED`, `AUTH_REQUIRED`, `AUTH_EXPIRED`, `TARGET_NOT_FOUND` y `CONNECTOR_ERROR`.
+La respuesta es discriminada por `ok`. Los errores usan códigos estables como `INVALID_MESSAGE`, `ORIGIN_NOT_ALLOWED`, `AUTH_REQUIRED`, `AUTH_EXPIRED`, `TARGET_NOT_FOUND` y `CONNECTOR_ERROR`. El listado devuelve solo ID, nombre, host, ruta y fecha de actualización.
+
+## Aprender un formulario
+
+1. Abre en Chrome la ruta exacta del formulario destino.
+2. Abre el popup de HEKATE y pulsa **Aprender formulario**.
+3. En el panel flotante, escribe un nombre para el conector.
+4. Elige una clave del payload y haz clic en el campo correspondiente. Repite para cada dato necesario.
+5. Pulsa **Guardar**. HEKATE guarda selectores y tipos de campo, nunca valores.
+6. Revisa, renombra, exporta, importa o borra conectores en **Configurar aplicaciones**.
+
+El matching usa host y ruta exactos, ignorando solo la diagonal final. HEKATE rellena campos y dispara `input`, `change` y `blur`, pero nunca envía el formulario. La revisión y el clic final en Guardar siempre corresponden al usuario.
 
 ## Configurar tokens
 
