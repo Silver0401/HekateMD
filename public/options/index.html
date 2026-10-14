@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Configuración de HEKATE</title>
+    <link rel="stylesheet" href="./index.css" />
+  </head>
+  <body class="options">
+    <main>
+      <header class="page-header">
+        <span class="mark" aria-hidden="true">H</span>
+        <div>
+          <h1>Aplicaciones autorizadas</h1>
+          <p>Registra un token y su vencimiento para cada sistema origen.</p>
+        </div>
+      </header>
+
+      <div id="apps" class="app-list"></div>
+      <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+
+      <aside class="security-note">
+        <h2>Seguridad local</h2>
+        <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE no registra datos de pacientes ni los envía a servicios externos.</p>
+      </aside>
+    </main>
+    <script src="./index.js"></script>
+  </body>
+</html>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HEKATE</title>
+    <link rel="stylesheet" href="./index.css" />
+  </head>
+  <body class="popup">
+    <main>
+      <header class="brand">
+        <span class="mark" aria-hidden="true">H</span>
+        <div>
+          <h1>HEKATE</h1>
+          <p>Router clínico local</p>
+        </div>
+      </header>
+
+      <section class="status-block" aria-labelledby="status-title">
+        <div class="section-heading">
+          <h2 id="status-title">Estado</h2>
+          <span id="status-indicator" class="indicator">Verificando</span>
+        </div>
+        <p id="status-message" role="status" aria-live="polite">Conectando con el router...</p>
+      </section>
+
+      <button id="run-demo" class="primary" type="button">Abrir y rellenar demo</button>
+      <button id="open-options" class="secondary" type="button">Configurar aplicaciones</button>
+    </main>
+    <script src="./index.js"></script>
+  </body>
+</html>

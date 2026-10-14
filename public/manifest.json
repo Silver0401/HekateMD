@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "HEKATE",
+  "description": "Router local para automatizar formularios desde aplicaciones clínicas autorizadas.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "scripting", "activeTab"],
+  "host_permissions": [
+    "https://expediente-local.example/*",
+    "https://salud.gob.example/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://cronos.example/*",
+      "https://temis.example/*",
+      "https://hermes.example/*"
+    ]
+  },
+  "background": {
+    "service_worker": "background/index.js"
+  },
+  "action": {
+    "default_popup": "popup/index.html",
+    "default_title": "HEKATE"
+  },
+  "options_page": "options/index.html"
+}

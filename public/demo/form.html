@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Expediente local - Demo HEKATE</title>
+    <style>
+      :root { color-scheme: light; font-family: system-ui, sans-serif; background: oklch(0.965 0.004 110); color: oklch(0.23 0.02 110); }
+      body { margin: 0; }
+      main { width: min(42rem, calc(100% - 2rem)); margin: 3rem auto; }
+      header { margin-bottom: 2rem; }
+      h1 { margin: 0 0 .4rem; font-size: 1.65rem; }
+      p { line-height: 1.55; }
+      form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; padding: 1.5rem; background: oklch(1 0 0); border: 1px solid oklch(0.84 0.01 110); border-radius: .75rem; }
+      label { display: grid; gap: .4rem; font-weight: 650; }
+      label:last-of-type { grid-column: 1 / -1; }
+      input, select, textarea { box-sizing: border-box; width: 100%; padding: .7rem .8rem; border: 1px solid oklch(0.65 0.02 110); border-radius: .4rem; color: inherit; background: oklch(1 0 0); font: inherit; }
+      textarea { min-height: 6rem; resize: vertical; }
+      :focus-visible { outline: 3px solid oklch(0.62 0.13 110); outline-offset: 2px; }
+      @media (max-width: 36rem) { form { grid-template-columns: 1fr; } label:last-of-type { grid-column: auto; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Nuevo expediente</h1>
+        <p>Formulario local de demostración. No uses datos reales de pacientes.</p>
+      </header>
+      <form id="patient-form">
+        <label>Nombre completo<input id="patient-name" name="patientName" autocomplete="off" required /></label>
+        <label>CURP<input id="patient-curp" name="curp" minlength="18" maxlength="18" autocomplete="off" required /></label>
+        <label>Fecha de nacimiento<input id="patient-birth-date" name="birthDate" type="date" required /></label>
+        <label>Sexo<select id="patient-sex" name="sex" required><option value="">Selecciona</option><option value="female">Femenino</option><option value="male">Masculino</option><option value="other">Otro</option></select></label>
+        <label>Motivo de consulta<textarea id="encounter-reason" name="reason" required></textarea></label>
+      </form>
+    </main>
+    <script src="../content/index.js"></script>
+  </body>
+</html>
