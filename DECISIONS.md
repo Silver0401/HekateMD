@@ -50,3 +50,9 @@ Esto permite probar el flujo completo sin depender de un servidor, DNS o informa
 ## 2026-10-14 - Verificación del scaffold
 
 Se consideran controles de aceptación del scaffold `tsc --noEmit`, una prueba ejecutable del parser de protocolo y el build de `dist/`. Los tres pasan el 2026-10-14. También se verificó que el árbol generado contiene manifest, worker, content script, popup, opciones y demo, y que las dependencias de producción reportan cero vulnerabilidades.
+
+## 2026-10-14 - Orígenes de Cronos
+
+Cronos puede iniciar mensajes desde `https://www.cronosmd.com`, `https://cronos-frontend-three.vercel.app` y, solo para desarrollo, `http://localhost:3000`. El registro acepta varios orígenes exactos por aplicación y el manifest replica la misma lista en `externally_connectable`.
+
+Temis y Hermes siguen registrados con dominios `.example` marcados como placeholders. No deben considerarse integraciones habilitadas hasta sustituirlos por sus orígenes reales.

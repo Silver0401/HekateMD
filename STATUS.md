@@ -4,7 +4,7 @@
 
 ## Estado actual
 
-Scaffold funcional completado y verificado. `dist/` contiene una extensión MV3 cargable con router, autenticación por token, inyección de content script, conector demo, popup y opciones.
+Fase 1 en ejecución. El scaffold ya está bajo Git y Cronos tiene autorizados sus tres orígenes reales (producción, Vercel y localhost); el modo aprender está en desarrollo.
 
 ## Verificación
 
@@ -15,8 +15,8 @@ Scaffold funcional completado y verificado. `dist/` contiene una extensión MV3 
 
 ## Siguiente acción
 
-Reemplazar los dominios `.example` por el primer sistema destino real y construir su conector a partir de un formulario inspeccionado.
+Implementar el modo aprender y la administración de conectores genéricos sin ampliar `host_permissions`.
 
 ## Bloqueadores
 
-Ninguno técnico. La integración real requiere conocer dominio, DOM y reglas del primer portal destino.
+Ninguno técnico. El DOM de los portales destino se resolverá mediante conectores aprendidos por el usuario.

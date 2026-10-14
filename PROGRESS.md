@@ -1,5 +1,17 @@
 # Progreso de HEKATE
 
+## 2026-10-14 - Fase 1: orígenes reales de Cronos
+
+### Completado
+
+- Se inicializó Git y se registró el scaffold sin modificaciones en el commit base.
+- Se autorizaron los orígenes de producción, Vercel y desarrollo local de Cronos tanto en el registro como en `externally_connectable`.
+- Temis y Hermes permanecen registrados y sus orígenes se documentaron como placeholders.
+
+### En progreso
+
+- Modo aprender y gestión de conectores aprendidos.
+
 ## 2026-10-14 - Inicio del proyecto
 
 ### Completado

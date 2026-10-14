@@ -23,7 +23,7 @@ function createAppSection(app: AppId, status?: AuthStatus): HTMLElement {
     <div class="app-meta">
       <div>
         <h2>${registration.name}</h2>
-        <p>${registration.origin}</p>
+        <p>${registration.origins.join(" · ")}${registration.placeholder ? " (placeholder)" : ""}</p>
       </div>
       <span class="indicator" data-state="${status?.configured ? "success" : "idle"}">
         ${status?.configured ? "Vigente" : "Sin token"}

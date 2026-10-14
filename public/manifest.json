@@ -11,7 +11,9 @@
   ],
   "externally_connectable": {
     "matches": [
-      "https://cronos.example/*",
+      "https://www.cronosmd.com/*",
+      "https://cronos-frontend-three.vercel.app/*",
+      "http://localhost:3000/*",
       "https://temis.example/*",
       "https://hermes.example/*"
     ]
