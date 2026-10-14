@@ -68,3 +68,9 @@ Como consecuencia del permiso temporal, el llenado requiere que la ruta destino 
 ## 2026-10-14 - Protocolo v1 operativo
 
 El protocolo externo usa las acciones `ping`, `list-connectors` y `fill`. Acepta `version` y `requestId` opcionales para que el cliente mínimo envíe `{ app, action, target, payload, token }`; el worker normaliza ambos campos. `ping` comprueba instalación sin token, mientras que listado y llenado exigen el token manual vigente.
+
+## 2026-10-14 - Integración mínima en Cronos
+
+Cronos encapsula el protocolo en `src/scripts/hekate/` y lee la ID y el token desde `NEXT_PUBLIC_HEKATE_EXTENSION_ID` y `NEXT_PUBLIC_HEKATE_TOKEN`. El token es público en el bundle por la naturaleza de una integración iniciada desde el navegador; funciona como control local compartido junto con `externally_connectable`, no como secreto de servidor ni como sustituto de identidad de usuario.
+
+El control vive únicamente en el expediente autenticado y no aparece en el expediente compartido. Envía identificación, teléfono y nombres de diagnósticos ya cargados; excluye notas e historia clínica completa. La UI obliga a elegir un conector y recuerda que el guardado final es manual.

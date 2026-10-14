@@ -13,10 +13,14 @@
 - El llenado aprendido dispara `input`, `change` y `blur`, y nunca envía el formulario.
 - El router ahora ofrece `ping`, `list-connectors` y `fill` a clientes externos.
 - Se agregaron pruebas unitarias del generador de selectores y del matching host+ruta.
+- Se creó el cliente de Cronos en `src/scripts/hekate/` con detección de instalación, listado y llenado.
+- Se agregó **Enviar a sistema externo** al expediente autenticado, con selector de conector, estados de error y confirmación de campos rellenados.
+- Cronos arma el payload desde el paciente y diagnósticos ya cargados; no consulta backend ni registra PHI.
+- La integración de Cronos quedó en el commit `585ccdb`; `npx tsc --noEmit` terminó sin errores nuevos.
 
 ### En progreso
 
-- Cliente de Cronos y guía de uso completa.
+- Prueba manual de extremo a extremo en Chrome con un formulario real del consultorio.
 
 ## 2026-10-14 - Inicio del proyecto
 

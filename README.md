@@ -67,6 +67,26 @@ npm run dev
 
 Para probar una app web real, esa app necesita conocer el ID que Chrome asignó a la extensión desempaquetada. No se publica ni se sube este scaffold a Chrome Web Store.
 
+## Configuración completa con Cronos
+
+1. Construye HEKATE con `npm run build`.
+2. Abre `chrome://extensions`, activa **Modo de desarrollador** y carga `/Users/ismaelmc/Documents/hekate/dist` con **Cargar extensión sin empaquetar**.
+3. Copia la ID que Chrome muestra en la tarjeta de HEKATE.
+4. Agrega estas variables al archivo `.env` que uses para iniciar Cronos y reinicia Next.js:
+
+```dotenv
+NEXT_PUBLIC_HEKATE_EXTENSION_ID=ID_COPIADA_DE_CHROME
+NEXT_PUBLIC_HEKATE_TOKEN=TOKEN_MANUAL_DE_AL_MENOS_16_CARACTERES
+```
+
+5. Abre **Configurar aplicaciones** en HEKATE, registra para Cronos el mismo token y selecciona una expiración futura.
+6. Abre el formulario externo en su ruta exacta, abre el popup de HEKATE y pulsa **Aprender formulario**.
+7. Asigna cada campo a una clave, guarda el conector y conserva abierta esa pestaña.
+8. En Cronos abre el expediente autenticado del paciente, pulsa **Enviar a sistema externo**, elige el conector y pulsa **Rellenar formulario**.
+9. Revisa los valores en el portal externo y usa su botón Guardar manualmente. HEKATE nunca lo pulsa.
+
+Si Cronos indica que HEKATE no está disponible, confirma que la ID corresponde a la extensión actualmente cargada. Si no encuentra la pestaña destino, vuelve a abrir el popup de HEKATE sobre esa pestaña para renovar `activeTab`.
+
 ## Permisos
 
 | Permiso | Uso |
