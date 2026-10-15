@@ -3,6 +3,8 @@ import { getAuthStatus, removeToken, setToken, verifyToken } from "../auth/token
 import { getConnectorTarget } from "../connectors/registry";
 import { connectorMatchesUrl, getLearnedConnector, listLearnedConnectors, toPublicConnector } from "../connectors/learned-store";
 import type { InternalMessage } from "../shared/internal";
+import type { LastFillResult } from "../shared/internal";
+import type { FieldFillResult } from "../connectors/types";
 import {
   PROTOCOL_VERSION,
   parseRouterRequest,
@@ -22,6 +24,8 @@ const DEMO_PAYLOAD = {
     reason: "Valoración clínica inicial de demostración"
   }
 };
+
+const LAST_FILL_KEY = "last-fill-result";
 
 chrome.runtime.onMessageExternal.addListener((message: unknown, sender, sendResponse) => {
   void handleExternal(message, sender).then(sendResponse);
@@ -62,6 +66,7 @@ async function handleInternal(message: unknown): Promise<unknown> {
   try {
     switch (message.type) {
       case "router:status":
+        return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)), lastFill: await getLastFill() };
       case "auth:list":
         return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)) };
       case "auth:set":
@@ -76,6 +81,8 @@ async function handleInternal(message: unknown): Promise<unknown> {
       }
       case "demo:run":
         return runDemo();
+      case "fill:undo":
+        return undoLastFill();
     }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "La operación interna falló." };
@@ -112,7 +119,7 @@ async function dispatch(request: RouterRequest, preferredTabId?: number): Promis
   const contentMessage = { type: "connector:fill", target: request.target, payload: request.payload, ...(learned ? { connector: learned } : {}) };
 
   try {
-    let result: { ok: boolean; fieldsFilled?: number; message?: string };
+    let result: { ok: boolean; fieldsFilled?: number; fields?: FieldFillResult[]; transactionId?: string; message?: string };
     try {
       result = await chrome.tabs.sendMessage(tab.id, contentMessage);
     } catch {
@@ -120,13 +127,28 @@ async function dispatch(request: RouterRequest, preferredTabId?: number): Promis
       result = await chrome.tabs.sendMessage(tab.id, contentMessage);
     }
 
-    if (!result.ok || result.fieldsFilled === undefined) {
+    if (!result.ok || result.fieldsFilled === undefined || !result.fields) {
       return failure(request.requestId, "CONNECTOR_ERROR", result.message ?? "El conector no pudo rellenar el formulario.");
     }
-    return { ok: true, requestId: request.requestId, data: { action: "fill", target: request.target, fieldsFilled: result.fieldsFilled } };
+    const lastFill: LastFillResult = { tabId: tab.id, target: request.target, transactionId: result.transactionId ?? null, fields: result.fields };
+    await chrome.storage.session.set({ [LAST_FILL_KEY]: lastFill });
+    return { ok: true, requestId: request.requestId, data: { action: "fill", target: request.target, fieldsFilled: result.fieldsFilled, fields: result.fields, canUndo: result.transactionId !== undefined } };
   } catch {
     return failure(request.requestId, "CONNECTOR_ERROR", "No fue posible ejecutar el conector en la página destino.");
   }
+}
+
+async function getLastFill(): Promise<LastFillResult | null> {
+  const value = (await chrome.storage.session.get(LAST_FILL_KEY))[LAST_FILL_KEY];
+  return isLastFill(value) ? value : null;
+}
+
+async function undoLastFill(): Promise<{ ok: boolean; message?: string }> {
+  const lastFill = await getLastFill();
+  if (!lastFill?.transactionId) return { ok: false, message: "No hay cambios disponibles para deshacer." };
+  const response = await chrome.tabs.sendMessage(lastFill.tabId, { type: "connector:undo", transactionId: lastFill.transactionId }) as { ok: boolean; message?: string };
+  if (response.ok) await chrome.storage.session.remove(LAST_FILL_KEY);
+  return response;
 }
 
 async function findLearnedTab(connector: NonNullable<Awaited<ReturnType<typeof getLearnedConnector>>>): Promise<chrome.tabs.Tab | null> {
@@ -175,7 +197,7 @@ function failure(requestId: string, code: RouterErrorCode, message: string): Rou
 function isInternalMessage(value: unknown): value is InternalMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const message = value as Record<string, unknown>;
-  if (message.type === "router:status" || message.type === "auth:list" || message.type === "demo:run") return true;
+  if (message.type === "router:status" || message.type === "auth:list" || message.type === "demo:run" || message.type === "fill:undo") return true;
   if (message.type === "router:dispatch") return typeof message.request === "object" && message.request !== null;
   if (message.type === "auth:remove") return isAppId(message.app);
   return (
@@ -184,4 +206,10 @@ function isInternalMessage(value: unknown): value is InternalMessage {
     typeof message.token === "string" &&
     typeof message.expiresAt === "number"
   );
+}
+
+function isLastFill(value: unknown): value is LastFillResult {
+  if (typeof value !== "object" || value === null) return false;
+  const result = value as Partial<LastFillResult>;
+  return typeof result.tabId === "number" && typeof result.target === "string" && (typeof result.transactionId === "string" || result.transactionId === null) && Array.isArray(result.fields);
 }

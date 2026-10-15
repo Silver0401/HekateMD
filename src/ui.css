@@ -36,6 +36,10 @@ p { color: var(--muted); line-height: 1.5; }
 .mark { display: grid; width: 2.25rem; height: 2.25rem; place-items: center; flex: none; border-radius: .5rem; color: var(--on-primary); background: var(--primary); font-weight: 800; }
 .status-block { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); }
 .status-block p { margin: .6rem 0 0; font-size: .86rem; }
+.field-results { display: grid; gap: .35rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .8rem; }
+.field-results li { padding-left: .8rem; border-left: 3px solid var(--line); }
+.field-results li[data-status="filled"] { border-color: var(--success); }
+.field-results li[data-status="not-found"], .field-results li[data-status="invalid-value"] { border-color: var(--error); }
 .section-heading, .app-meta, .actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .indicator { display: inline-flex; align-items: center; min-height: 1.5rem; padding: .2rem .55rem; border-radius: 999px; color: var(--muted); background: var(--bg); font-size: .72rem; font-weight: 700; }
 .indicator[data-state="success"] { color: var(--success); background: var(--success-soft); }

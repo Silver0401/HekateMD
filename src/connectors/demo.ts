@@ -68,6 +68,6 @@ export const demoConnector: Connector<DemoPayload> = {
       if (!selector) throw new Error(`No existe selector para ${field}.`);
       setField(selector, value);
     }
-    return { fieldsFilled: Object.keys(fields).length };
+    return { fieldsFilled: Object.keys(fields).length, fields: Object.keys(fields).map((key) => ({ key, status: "filled" })) };
   }
 };

@@ -1,5 +1,5 @@
 import { getConnector } from "../connectors/registry";
-import { fillLearnedConnector } from "../connectors/learned-fill";
+import { fillLearnedConnector, restoreFields, type LearnedFillOutcome } from "../connectors/learned-fill";
 import { connectorMatchesUrl, type LearnedConnector } from "../connectors/learned-store";
 import { startLearning } from "./learner";
 
@@ -14,6 +14,11 @@ interface LearnMessage {
   type: "learner:start";
 }
 
+interface UndoMessage {
+  type: "connector:undo";
+  transactionId: string;
+}
+
 declare global {
   interface Window {
     __hekateContentReady?: boolean;
@@ -22,6 +27,7 @@ declare global {
 
 if (!window.__hekateContentReady) {
   window.__hekateContentReady = true;
+  let lastUndo: { transactionId: string; entries: LearnedFillOutcome["undo"] } | null = null;
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return false;
@@ -30,12 +36,25 @@ if (!window.__hekateContentReady) {
       sendResponse(startLearning());
       return false;
     }
+    if (isUndoMessage(message)) {
+      if (!lastUndo || lastUndo.transactionId !== message.transactionId) {
+        sendResponse({ ok: false, message: "Ya no hay cambios disponibles para deshacer." });
+        return false;
+      }
+      restoreFields(lastUndo.entries);
+      lastUndo = null;
+      sendResponse({ ok: true });
+      return false;
+    }
     if (!isFillMessage(message)) return false;
 
     try {
       if (message.connector) {
         if (!connectorMatchesUrl(message.connector, new URL(window.location.href))) throw new Error("El conector aprendido no corresponde a esta ruta.");
-        sendResponse({ ok: true, ...fillLearnedConnector(message.connector, message.payload) });
+        const { undo, ...result } = fillLearnedConnector(message.connector, message.payload);
+        const transactionId = crypto.randomUUID();
+        lastUndo = { transactionId, entries: undo };
+        sendResponse({ ok: true, ...result, transactionId });
         return false;
       }
       const connector = getConnector(message.target, new URL(window.location.href));
@@ -57,4 +76,8 @@ function isFillMessage(value: unknown): value is FillMessage {
 
 function isLearnMessage(value: unknown): value is LearnMessage {
   return typeof value === "object" && value !== null && (value as Partial<LearnMessage>).type === "learner:start";
+}
+
+function isUndoMessage(value: unknown): value is UndoMessage {
+  return typeof value === "object" && value !== null && (value as Partial<UndoMessage>).type === "connector:undo" && typeof (value as Partial<UndoMessage>).transactionId === "string";
 }

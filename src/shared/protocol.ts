@@ -1,5 +1,6 @@
 import { isAppId, type AppId } from "../apps/registry";
 import type { PublicLearnedConnector } from "../connectors/learned-store";
+import type { FieldFillResult } from "../connectors/types";
 
 export const PROTOCOL_VERSION = 1 as const;
 export const ROUTER_ACTIONS = ["ping", "list-connectors", "fill"] as const;
@@ -28,7 +29,7 @@ export type RouterErrorCode =
 export type RouterResponse =
   | { ok: true; requestId: string; data: { action: "ping"; installed: true } }
   | { ok: true; requestId: string; data: { action: "list-connectors"; connectors: PublicLearnedConnector[] } }
-  | { ok: true; requestId: string; data: { action: "fill"; target: string; fieldsFilled: number } }
+  | { ok: true; requestId: string; data: { action: "fill"; target: string; fieldsFilled: number; fields: FieldFillResult[]; canUndo: boolean } }
   | { ok: false; requestId: string; error: { code: RouterErrorCode; message: string } };
 
 type ParseResult =

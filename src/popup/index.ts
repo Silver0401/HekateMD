@@ -1,11 +1,14 @@
 import "../ui.css";
-import type { AuthStatus, InternalMessage } from "../shared/internal";
+import type { AuthStatus, InternalMessage, LastFillResult } from "../shared/internal";
 import type { RouterResponse } from "../shared/protocol";
 
 const indicator = document.querySelector<HTMLSpanElement>("#status-indicator")!;
 const message = document.querySelector<HTMLParagraphElement>("#status-message")!;
 const demoButton = document.querySelector<HTMLButtonElement>("#run-demo")!;
 const learnButton = document.querySelector<HTMLButtonElement>("#learn-form")!;
+const report = document.querySelector<HTMLElement>("#fill-report")!;
+const results = document.querySelector<HTMLUListElement>("#field-results")!;
+const undoButton = document.querySelector<HTMLButtonElement>("#undo-fill")!;
 
 void refreshStatus();
 
@@ -44,14 +47,40 @@ learnButton.addEventListener("click", async () => {
 
 document.querySelector("#open-options")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
 
+undoButton.addEventListener("click", async () => {
+  undoButton.disabled = true;
+  const response = await send({ type: "fill:undo" }) as { ok: boolean; message?: string };
+  if (response.ok) {
+    report.hidden = true;
+    setState("Restaurado", "Se restauraron los valores anteriores del formulario.", "success");
+  } else {
+    setState("Atención", response.message ?? "No fue posible deshacer el llenado.", "error");
+    undoButton.disabled = false;
+  }
+});
+
 async function refreshStatus(): Promise<void> {
   try {
-    const response = (await send({ type: "router:status" })) as { ok: boolean; apps: AuthStatus[] };
+    const response = (await send({ type: "router:status" })) as { ok: boolean; apps: AuthStatus[]; lastFill: LastFillResult | null };
     const configured = response.apps.filter((app) => app.configured).length;
     setState("Operativo", `${configured} de ${response.apps.length} aplicaciones tienen un token vigente.`, "success");
+    renderReport(response.lastFill);
   } catch {
     setState("Sin conexión", "El service worker no respondió.", "error");
   }
+}
+
+function renderReport(lastFill: LastFillResult | null): void {
+  report.hidden = !lastFill;
+  if (!lastFill) return;
+  const labels = { filled: "Llenado", "not-found": "No encontrado", "invalid-value": "Valor inválido" } as const;
+  results.replaceChildren(...lastFill.fields.map((field) => {
+    const item = document.createElement("li");
+    item.dataset.status = field.status;
+    item.textContent = `${field.key}: ${labels[field.status]}`;
+    return item;
+  }));
+  undoButton.hidden = !lastFill.transactionId;
 }
 
 function send(payload: InternalMessage): Promise<unknown> {
@@ -61,6 +90,7 @@ function send(payload: InternalMessage): Promise<unknown> {
 function setBusy(busy: boolean): void {
   demoButton.disabled = busy;
   learnButton.disabled = busy;
+  undoButton.disabled = busy;
   demoButton.textContent = busy ? "Ejecutando..." : "Abrir y rellenar demo";
 }
 

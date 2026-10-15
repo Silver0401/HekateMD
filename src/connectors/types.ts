@@ -1,5 +1,13 @@
+export type FieldFillStatus = "filled" | "not-found" | "invalid-value";
+
+export interface FieldFillResult {
+  key: string;
+  status: FieldFillStatus;
+}
+
 export interface ConnectorResult {
   fieldsFilled: number;
+  fields: FieldFillResult[];
 }
 
 export interface Connector<TPayload extends Record<string, unknown> = Record<string, unknown>> {
