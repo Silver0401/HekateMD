@@ -40,7 +40,7 @@ function stableCssSelector(element: Element): string {
   const parts: string[] = [];
   let current: Element | null = element;
 
-  while (current && current !== document.documentElement) {
+  while (current && current !== element.ownerDocument.documentElement) {
     if (current.id) {
       parts.unshift(`#${escapeIdentifier(current.id)}`);
       break;
@@ -55,26 +55,58 @@ function stableCssSelector(element: Element): string {
   return parts.join(" > ");
 }
 
-export function resolveSelector(selectors: SelectorRef[]): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
+export function resolveSelector(selectors: SelectorRef[], root: Document = document): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
   for (const selector of selectors) {
-    const field = selector.strategy === "label" ? fieldByLabel(selector.value) : fieldBySelector(selector);
+    const field = selector.strategy === "label" ? fieldByLabel(selector.value, root) : fieldBySelector(selector, root);
     if (field) return field;
   }
   return null;
 }
 
-function fieldBySelector(selector: SelectorRef): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
+export function resolveFrame(selectors: SelectorRef[], root: Document = document): HTMLIFrameElement | null {
+  for (const selector of selectors) {
+    if (selector.strategy === "label") continue;
+    const css = selector.strategy === "aria-label" ? `[aria-label="${escapeAttribute(selector.value)}"]` : selector.value;
+    try {
+      const frame = root.querySelector(css);
+      if (frame instanceof HTMLIFrameElement) return frame;
+    } catch {
+      // Try the next learned selector.
+    }
+  }
+  return null;
+}
+
+export function selectorsForFrame(frame: HTMLIFrameElement): SelectorRef[] {
+  return selectorCandidates({
+    id: frame.id,
+    name: frame.getAttribute("name") ?? undefined,
+    ariaLabel: frame.getAttribute("aria-label") ?? (frame.title || undefined),
+    css: stableCssSelector(frame)
+  });
+}
+
+function fieldBySelector(selector: SelectorRef, root: Document): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
   const css = selector.strategy === "aria-label" ? `[aria-label="${escapeAttribute(selector.value)}"]` : selector.value;
   try {
-    return document.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(css);
+    const field = root.querySelector(css);
+    return isFormField(field) ? field : null;
   } catch {
     return null;
   }
 }
 
-function fieldByLabel(text: string): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
-  const label = Array.from(document.querySelectorAll("label")).find((item) => item.textContent?.trim() === text);
+function fieldByLabel(text: string, root: Document): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
+  const label = Array.from(root.querySelectorAll("label")).find((item) => item.textContent?.trim() === text);
   if (!label) return null;
-  if (label.htmlFor) return document.getElementById(label.htmlFor) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null;
-  return label.querySelector("input, select, textarea");
+  if (label.htmlFor) {
+    const field = root.getElementById(label.htmlFor);
+    return isFormField(field) ? field : null;
+  }
+  const field = label.querySelector("input, select, textarea");
+  return isFormField(field) ? field : null;
+}
+
+function isFormField(value: Element | null): value is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement {
+  return value !== null && ["INPUT", "SELECT", "TEXTAREA"].includes(value.tagName);
 }

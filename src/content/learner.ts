@@ -1,6 +1,6 @@
 import { LEARNABLE_FIELDS, type LearnableFieldKey } from "../connectors/field-keys";
 import { saveLearnedConnector, type LearnedField, type LearnedFieldType } from "../connectors/learned-store";
-import { selectorsForElement } from "../connectors/selectors";
+import { selectorsForElement, selectorsForFrame } from "../connectors/selectors";
 
 declare global {
   interface Window {
@@ -29,21 +29,24 @@ export function startLearning(): { ok: boolean; message: string } {
   const feedback = shadow.querySelector<HTMLParagraphElement>("#hekate-feedback")!;
   nameInput.value = `Formulario ${location.host}`;
 
+  const listeningDocuments = new Set<Document>();
   const onClick = (event: MouseEvent) => {
     const target = event.target;
-    if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return;
+    if (!(target instanceof Element) || !["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const key = keySelect.value as LearnableFieldKey;
-    const type = fieldType(target);
-    mappings.set(key, { key, type, selectors: selectorsForElement(target) });
-    if (!marked.has(target)) marked.set(target, target.style.outline);
-    target.style.outline = "3px solid #718327";
+    const field = target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+    const frame = frameForDocument(field.ownerDocument);
+    const type = fieldType(field);
+    mappings.set(key, { key, type, selectors: selectorsForElement(field), ...(frame ? { frameSelectors: selectorsForFrame(frame) } : {}) });
+    if (!marked.has(field)) marked.set(field, field.style.outline);
+    field.style.outline = "3px solid #718327";
     renderMappings(list, mappings);
     feedback.textContent = `${LEARNABLE_FIELDS.find((field) => field.key === key)?.label} asignado.`;
   };
 
-  document.addEventListener("click", onClick, true);
+  attachDocument(document);
   shadow.querySelector("#hekate-cancel")!.addEventListener("click", () => close());
   shadow.querySelector("#hekate-save")!.addEventListener("click", () => void save());
 
@@ -66,22 +69,42 @@ export function startLearning(): { ok: boolean; message: string } {
   }
 
   function close(): void {
-    document.removeEventListener("click", onClick, true);
+    for (const listeningDocument of listeningDocuments) listeningDocument.removeEventListener("click", onClick, true);
     for (const [element, outline] of marked) element.style.outline = outline;
     host.remove();
     window.__hekateLearnerOpen = false;
+  }
+
+  function attachDocument(currentDocument: Document): void {
+    if (listeningDocuments.has(currentDocument)) return;
+    listeningDocuments.add(currentDocument);
+    currentDocument.addEventListener("click", onClick, true);
+    for (const frame of Array.from(currentDocument.querySelectorAll("iframe"))) {
+      try {
+        if (frame.contentDocument) attachDocument(frame.contentDocument);
+        frame.addEventListener("load", () => {
+          if (frame.contentDocument) attachDocument(frame.contentDocument);
+        }, { once: true });
+      } catch {
+        // Cross-origin frames require their own explicit host access.
+      }
+    }
   }
 
   return { ok: true, message: "Modo aprender activo." };
 }
 
 function fieldType(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): LearnedFieldType {
-  if (field instanceof HTMLSelectElement) return "select";
-  if (field instanceof HTMLTextAreaElement) return "textarea";
+  if (field.tagName === "SELECT") return "select";
+  if (field.tagName === "TEXTAREA") return "textarea";
   if (field.type === "radio") return "radio";
   if (field.type === "checkbox") return "checkbox";
   if (field.type === "date") return "date";
   return "input";
+}
+
+function frameForDocument(currentDocument: Document): HTMLIFrameElement | null {
+  return currentDocument === document ? null : currentDocument.defaultView?.frameElement as HTMLIFrameElement | null;
 }
 
 function renderMappings(list: HTMLUListElement, mappings: Map<LearnableFieldKey, LearnedField>): void {

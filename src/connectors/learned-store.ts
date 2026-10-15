@@ -7,6 +7,7 @@ export interface LearnedField {
   key: LearnableFieldKey;
   type: LearnedFieldType;
   selectors: SelectorRef[];
+  frameSelectors?: SelectorRef[];
 }
 
 export interface LearnedConnector {
@@ -83,8 +84,13 @@ function isLearnedConnector(value: unknown): value is LearnedConnector {
   if (typeof value.createdAt !== "number" || typeof value.updatedAt !== "number" || !Array.isArray(value.fields) || value.fields.length === 0) return false;
   return value.fields.every((field) => {
     if (!isRecord(field) || !isLearnableFieldKey(field.key) || !["input", "select", "radio", "checkbox", "textarea", "date"].includes(String(field.type))) return false;
-    return Array.isArray(field.selectors) && field.selectors.length > 0 && field.selectors.every((selector) => isRecord(selector) && ["id", "name", "aria-label", "label", "css"].includes(String(selector.strategy)) && typeof selector.value === "string");
+    if (!isSelectorList(field.selectors)) return false;
+    return field.frameSelectors === undefined || isSelectorList(field.frameSelectors);
   });
+}
+
+function isSelectorList(value: unknown): value is SelectorRef[] {
+  return Array.isArray(value) && value.length > 0 && value.every((selector) => isRecord(selector) && ["id", "name", "aria-label", "label", "css"].includes(String(selector.strategy)) && typeof selector.value === "string");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
