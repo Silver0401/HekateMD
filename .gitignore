@@ -6,3 +6,4 @@ dist/
 *.pem
 .e2e-extension/
 test-results/
+release/
