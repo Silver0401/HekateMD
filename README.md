@@ -41,8 +41,10 @@ Pestaña HTTPS autorizada
 
 ```bash
 npm install
+npx playwright install chromium
 npm run typecheck
 npm test
+npm run test:e2e
 npm run build
 ```
 
@@ -55,6 +57,26 @@ npm run dev
 ```
 
 `dev` recompila cambios TypeScript. Reinicia el comando cuando cambies `public/` para volver a copiar manifest o HTML estático.
+
+## Probar con el portal mock
+
+El portal local usa exclusivamente datos ficticios e incluye inputs, select, radio, checkbox, fecha, textareas, campos dentro de un iframe same-origin, estado controlado por eventos y dos rutas SPA.
+
+1. Ejecuta `npm run portal` y deja el proceso abierto.
+2. Abre `http://localhost:3000/portal/patient` en Chrome.
+3. Abre HEKATE sobre esa pestaña, pulsa **Aprender formulario**, asigna claves y guarda el conector.
+4. Configura un token para Cronos en las opciones de HEKATE.
+5. Abre `http://localhost:3000/emitter`, escribe el ID del conector aprendido y envía los datos ficticios.
+6. Abre de nuevo el popup para revisar el resultado de cada campo o deshacer el último llenado.
+7. Confirma que el indicador del portal permanece en **Sin envíos**. HEKATE no pulsa Guardar.
+
+La prueba automatizada reproduce este recorrido en un contexto persistente de Chromium:
+
+```bash
+npm run test:e2e
+```
+
+Durante el E2E se copia `dist/` a una carpeta temporal y se añade únicamente `http://localhost:3000/*` como permiso de prueba. Ese permiso no forma parte del manifest distribuido.
 
 ## Cargar en Chrome
 
@@ -143,7 +165,7 @@ const response = await chrome.runtime.sendMessage(EXTENSION_ID, {
 });
 ```
 
-La respuesta es discriminada por `ok`. Los errores usan códigos estables como `INVALID_MESSAGE`, `ORIGIN_NOT_ALLOWED`, `AUTH_REQUIRED`, `AUTH_EXPIRED`, `TARGET_NOT_FOUND` y `CONNECTOR_ERROR`. El listado devuelve solo ID, nombre, host, ruta y fecha de actualización.
+La respuesta es discriminada por `ok`. Los errores usan códigos estables como `INVALID_MESSAGE`, `ORIGIN_NOT_ALLOWED`, `AUTH_REQUIRED`, `AUTH_EXPIRED`, `TARGET_NOT_FOUND` y `CONNECTOR_ERROR`. El llenado devuelve el total y un estado por clave, nunca los valores. El listado devuelve solo ID, nombre, host, ruta y fecha de actualización.
 
 ## Aprender un formulario
 
@@ -154,7 +176,9 @@ La respuesta es discriminada por `ok`. Los errores usan códigos estables como `
 5. Pulsa **Guardar**. HEKATE guarda selectores y tipos de campo, nunca valores.
 6. Revisa, renombra, exporta, importa o borra conectores en **Configurar aplicaciones**.
 
-El matching usa host y ruta exactos, ignorando solo la diagonal final. HEKATE rellena campos y dispara `input`, `change` y `blur`, pero nunca envía el formulario. La revisión y el clic final en Guardar siempre corresponden al usuario.
+El matching usa host y ruta exactos, ignorando solo la diagonal final. Cada campo conserva selectores alternativos y puede pertenecer a un iframe same-origin. HEKATE rellena mediante setters nativos, dispara `input`, `change` y `blur`, pero nunca envía el formulario. La revisión y el clic final en Guardar siempre corresponden al usuario.
+
+El popup muestra por campo `Llenado`, `No encontrado` o `Valor inválido`. **Deshacer** restaura los valores anteriores mientras la pestaña y su content script sigan activos; el snapshot vive solo en memoria y no se guarda en `chrome.storage`.
 
 ## Configurar tokens
 
@@ -190,5 +214,13 @@ El conector debe validar antes de tocar el DOM, disparar los eventos que el form
 - No se registran nombres, identificadores, motivos clínicos ni payloads.
 - Todos los orígenes reales deben usar HTTPS.
 - MV3 prohíbe código remoto y el build empaqueta todas las dependencias.
+
+## Empaquetar
+
+```bash
+npm run package
+```
+
+El comando reconstruye la extensión y crea `release/hekate-0.1.0.zip`, listo para cargar en Chrome Web Store. La política publicable está en [PRIVACY.md](./PRIVACY.md). Este repositorio no publica ni sube el paquete automáticamente.
 
 Consulta las razones y alternativas evaluadas en [DECISIONS.md](./DECISIONS.md), el estado actual en [STATUS.md](./STATUS.md) y el historial en [PROGRESS.md](./PROGRESS.md).

@@ -80,3 +80,23 @@ El control vive únicamente en el expediente autenticado y no aparece en el expe
 El manifest contiene la clave pública que fija la ID `fimdpeonhpgaffmffbchdlljmgbccnoc` en builds desempaquetados y en instalaciones de distintas PCs. Cronos debe usar esa ID en `NEXT_PUBLIC_HEKATE_EXTENSION_ID`.
 
 La clave privada se conserva exclusivamente en `~/.hekate-keys/hekate.pem`, con permisos de usuario, y nunca forma parte del repositorio ni del paquete de Chrome. Perderla impediría firmar futuras versiones con la misma identidad, por lo que requiere respaldo seguro fuera de Git.
+
+## 2026-10-15 - Portal mock y E2E sin ampliar permisos distribuidos
+
+El portal de prueba usa un servidor HTTP construido con módulos nativos de Node; no se agregó dependencia de producción. Playwright se agregó solo como dependencia de desarrollo para ejecutar Chromium con contexto persistente y la extensión desempaquetada.
+
+El E2E copia temporalmente `dist/` y añade exclusivamente `http://localhost:3000/*` al permiso de host de esa copia. Esto permite automatizar aprendizaje y llenado sin alterar el manifest distribuido, que conserva `activeTab`, `scripting` y hosts estáticos explícitos. Nunca se usa `<all_urls>`.
+
+## 2026-10-15 - Reportes y deshacer sin persistir valores
+
+El resultado de llenado contiene únicamente clave y estado (`filled`, `not-found`, `invalid-value`). El service worker guarda ese reporte sanitizado en `chrome.storage.session` para mostrarlo en el popup.
+
+Los valores anteriores necesarios para deshacer viven solo en memoria del content script y se asocian con una transacción. Navegar, cerrar la pestaña, recargar la extensión o ejecutar deshacer elimina esa posibilidad. Se prefirió este límite sobre persistir potencial PHI.
+
+## 2026-10-15 - Iframes y SPA
+
+El modo aprender escucha el documento principal y los iframes same-origin, y guarda selectores separados para localizar frame y campo. Los iframes cross-origin quedan fuera hasta conocer el origen real, porque requieren autorización explícita. Las rutas SPA se tratan como rutas exactas independientes para evitar aplicar un conector en una pantalla equivocada.
+
+## 2026-10-15 - Empaquetado unlisted
+
+`npm run package` reconstruye `dist/` y crea un ZIP con sus archivos en la raíz mediante la utilidad estándar `zip`; no firma, sube ni publica. `PRIVACY.md` declara procesamiento local, ausencia de telemetría y control del usuario, y queda listo como texto de política para una futura ficha unlisted.

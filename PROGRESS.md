@@ -1,5 +1,35 @@
 # Progreso de HEKATE
 
+## 2026-10-15 - Fase 2: preparación para consultorio
+
+### Completado
+
+- Se generó una clave RSA fuera del repositorio en `~/.hekate-keys/hekate.pem` y se fijó la ID `fimdpeonhpgaffmffbchdlljmgbccnoc` mediante la clave pública del manifest.
+- Se actualizó la configuración documentada de Cronos para usar la ID estable.
+- Se agregó `test-portal/`, servido con Node nativo en localhost, con formulario clínico ficticio, eventos controlados, iframe same-origin, tipos de campo comunes y rutas SPA.
+- Los conectores aprendidos conservan selectores alternativos y pueden aprender y rellenar campos dentro de iframes same-origin.
+- El llenado usa setters nativos para valores y checked, corrige booleanos string, valida fecha/select/radio y nunca envía formularios.
+- Cada operación produce estados por campo: `filled`, `not-found` o `invalid-value`, visibles en el popup sin exponer valores.
+- Se agregó **Deshacer** con snapshots temporales en memoria del content script; ningún valor previo se persiste.
+- Se agregó Playwright como dependencia exclusiva de desarrollo y dos E2E con Chromium persistent context para aprendizaje, emisor externo, fallback, iframe, SPA, reporte, undo y ausencia de submit.
+- Se agregó `npm run package`, que genera `release/hekate-0.1.0.zip`, y `PRIVACY.md` listo para la ficha unlisted.
+- Se mantuvieron `activeTab` y `scripting`; no se agregó `<all_urls>` ni una dependencia de producción.
+- Se crearon commits locales pequeños por identidad, portal mock, iframe, robustez, E2E y empaquetado. No hubo push ni publicación.
+
+### Verificación
+
+- `npm run typecheck`: correcto.
+- `npm test`: 5/5.
+- `npm run test:e2e`: 2/2.
+- `npm run build`: correcto.
+- `npm run package` y `unzip -t release/hekate-0.1.0.zip`: correctos.
+
+### Pendiente de producto
+
+- Inspeccionar el DOM del primer portal real y aprender su conector en una PC del consultorio.
+- Confirmar si usa iframes cross-origin y declarar únicamente los hosts estrictamente necesarios.
+- Completar la ficha unlisted de Chrome Web Store cuando se decida publicar; esta fase no publicó nada.
+
 ## 2026-10-14 - Fase 1: orígenes reales de Cronos
 
 ### Completado
