@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Emisor HEKATE Mock</title><link rel="stylesheet" href="/styles.css" /></head>
+  <body>
+    <main>
+      <h1>Emisor simulado de Cronos</h1>
+      <p>Los valores siguientes son completamente ficticios.</p>
+      <label>ID del conector <input id="connector-id" /></label>
+      <label>Token local <input id="token" value="token-pruebas-hekate-2026" /></label>
+      <button id="send" type="button">Rellenar formulario</button>
+      <pre id="response">Sin petición</pre>
+    </main>
+    <script>
+      document.querySelector("#send").addEventListener("click", async () => {
+        const response = await chrome.runtime.sendMessage("fimdpeonhpgaffmffbchdlljmgbccnoc", {
+          app: "cronos",
+          action: "fill",
+          target: document.querySelector("#connector-id").value,
+          token: document.querySelector("#token").value,
+          payload: {
+            nombre: "Ada",
+            apellidos: "Prueba Local",
+            curp: "HEKT900101MDFKST01",
+            fechaNacimiento: "1990-01-01",
+            sexo: "Femenino",
+            telefono: "5550001122",
+            correo: "ada@example.test",
+            diagnostico: "Consulta preventiva",
+            motivoConsulta: "Valoración ficticia de rutina",
+            notas: "Texto clínico simulado para pruebas"
+          }
+        });
+        document.querySelector("#response").textContent = JSON.stringify(response, null, 2);
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Portal Clínico Mock</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header>
+      <div><strong>Clínica Ejemplo</strong><span>Portal de pruebas, sin datos reales</span></div>
+      <nav aria-label="Secciones">
+        <button type="button" data-route="/portal/patient">Paciente</button>
+        <button type="button" data-route="/portal/encounter">Consulta</button>
+      </nav>
+    </header>
+    <main>
+      <p class="notice">Entorno ficticio para validar HEKATE. Guardar solo registra el intento; no transmite información.</p>
+      <form id="clinical-form">
+        <section data-page="patient">
+          <h1>Registro del paciente</h1>
+          <div class="grid">
+            <label>Nombre <input id="patient-name-primary" name="givenName" autocomplete="off" /></label>
+            <label>Apellidos <input name="familyName" aria-label="Apellidos del paciente" autocomplete="off" /></label>
+            <label>CURP <input id="patient-curp" name="curp" maxlength="18" autocomplete="off" /></label>
+            <label>Fecha de nacimiento <input id="birth-date" name="birthDate" type="date" /></label>
+            <label>Sexo
+              <select id="patient-sex" name="sex">
+                <option value="">Selecciona</option>
+                <option value="female">Femenino</option>
+                <option value="male">Masculino</option>
+                <option value="other">Otro</option>
+              </select>
+            </label>
+          </div>
+          <fieldset>
+            <legend>Tipo de atención</legend>
+            <label><input type="radio" name="careType" value="first" /> Primera vez</label>
+            <label><input type="radio" name="careType" value="follow-up" /> Seguimiento</label>
+          </fieldset>
+          <label class="check"><input id="consent" name="consent" type="checkbox" /> Consentimiento ficticio confirmado</label>
+          <iframe title="Datos de contacto" src="/iframe.html"></iframe>
+        </section>
+        <section data-page="encounter" hidden>
+          <h1>Consulta actual</h1>
+          <label>Diagnóstico
+            <select id="diagnosis" name="diagnosis">
+              <option value="">Selecciona</option>
+              <option value="routine-check">Consulta preventiva</option>
+              <option value="follow-up">Seguimiento general</option>
+            </select>
+          </label>
+          <label>Motivo de consulta <textarea id="reason" name="reason" rows="4"></textarea></label>
+          <label>Notas <textarea id="notes" name="notes" rows="4"></textarea></label>
+        </section>
+        <div class="actions">
+          <button id="save" type="submit">Guardar expediente</button>
+          <output id="submit-status" aria-live="polite">Sin envíos</output>
+        </div>
+      </form>
+      <aside>
+        <h2>Estado controlado por eventos</h2>
+        <pre id="controlled-state">{}</pre>
+      </aside>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
