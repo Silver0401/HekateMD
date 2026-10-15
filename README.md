@@ -65,27 +65,26 @@ npm run dev
 5. Elige `/Users/ismaelmc/Documents/hekate/dist`.
 6. Abre el popup de HEKATE y pulsa **Abrir y rellenar demo** para comprobar la instalación.
 
-Para probar una app web real, esa app necesita conocer el ID que Chrome asignó a la extensión desempaquetada. No se publica ni se sube este scaffold a Chrome Web Store.
+El manifest incluye una clave pública estable, por lo que la extensión conserva la ID `fimdpeonhpgaffmffbchdlljmgbccnoc` entre builds y PCs. La clave privada está fuera del repositorio en `~/.hekate-keys/hekate.pem` y debe respaldarse de forma segura.
 
 ## Configuración completa con Cronos
 
 1. Construye HEKATE con `npm run build`.
 2. Abre `chrome://extensions`, activa **Modo de desarrollador** y carga `/Users/ismaelmc/Documents/hekate/dist` con **Cargar extensión sin empaquetar**.
-3. Copia la ID que Chrome muestra en la tarjeta de HEKATE.
-4. Agrega estas variables al archivo `.env` que uses para iniciar Cronos y reinicia Next.js:
+3. Agrega estas variables al archivo `.env` que uses para iniciar Cronos y reinicia Next.js:
 
 ```dotenv
-NEXT_PUBLIC_HEKATE_EXTENSION_ID=ID_COPIADA_DE_CHROME
+NEXT_PUBLIC_HEKATE_EXTENSION_ID=fimdpeonhpgaffmffbchdlljmgbccnoc
 NEXT_PUBLIC_HEKATE_TOKEN=TOKEN_MANUAL_DE_AL_MENOS_16_CARACTERES
 ```
 
-5. Abre **Configurar aplicaciones** en HEKATE, registra para Cronos el mismo token y selecciona una expiración futura.
-6. Abre el formulario externo en su ruta exacta, abre el popup de HEKATE y pulsa **Aprender formulario**.
-7. Asigna cada campo a una clave, guarda el conector y conserva abierta esa pestaña.
-8. En Cronos abre el expediente autenticado del paciente, pulsa **Enviar a sistema externo**, elige el conector y pulsa **Rellenar formulario**.
-9. Revisa los valores en el portal externo y usa su botón Guardar manualmente. HEKATE nunca lo pulsa.
+4. Abre **Configurar aplicaciones** en HEKATE, registra para Cronos el mismo token y selecciona una expiración futura.
+5. Abre el formulario externo en su ruta exacta, abre el popup de HEKATE y pulsa **Aprender formulario**.
+6. Asigna cada campo a una clave, guarda el conector y conserva abierta esa pestaña.
+7. En Cronos abre el expediente autenticado del paciente, pulsa **Enviar a sistema externo**, elige el conector y pulsa **Rellenar formulario**.
+8. Revisa los valores en el portal externo y usa su botón Guardar manualmente. HEKATE nunca lo pulsa.
 
-Si Cronos indica que HEKATE no está disponible, confirma que la ID corresponde a la extensión actualmente cargada. Si no encuentra la pestaña destino, vuelve a abrir el popup de HEKATE sobre esa pestaña para renovar `activeTab`.
+Si Cronos indica que HEKATE no está disponible, confirma que usa la ID estable anterior. Si no encuentra la pestaña destino, vuelve a abrir el popup de HEKATE sobre esa pestaña para renovar `activeTab`.
 
 ## Permisos
 

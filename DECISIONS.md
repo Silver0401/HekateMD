@@ -74,3 +74,9 @@ El protocolo externo usa las acciones `ping`, `list-connectors` y `fill`. Acepta
 Cronos encapsula el protocolo en `src/scripts/hekate/` y lee la ID y el token desde `NEXT_PUBLIC_HEKATE_EXTENSION_ID` y `NEXT_PUBLIC_HEKATE_TOKEN`. El token es público en el bundle por la naturaleza de una integración iniciada desde el navegador; funciona como control local compartido junto con `externally_connectable`, no como secreto de servidor ni como sustituto de identidad de usuario.
 
 El control vive únicamente en el expediente autenticado y no aparece en el expediente compartido. Envía identificación, teléfono y nombres de diagnósticos ya cargados; excluye notas e historia clínica completa. La UI obliga a elegir un conector y recuerda que el guardado final es manual.
+
+## 2026-10-15 - ID estable de extensión
+
+El manifest contiene la clave pública que fija la ID `fimdpeonhpgaffmffbchdlljmgbccnoc` en builds desempaquetados y en instalaciones de distintas PCs. Cronos debe usar esa ID en `NEXT_PUBLIC_HEKATE_EXTENSION_ID`.
+
+La clave privada se conserva exclusivamente en `~/.hekate-keys/hekate.pem`, con permisos de usuario, y nunca forma parte del repositorio ni del paquete de Chrome. Perderla impediría firmar futuras versiones con la misma identidad, por lo que requiere respaldo seguro fuera de Git.
