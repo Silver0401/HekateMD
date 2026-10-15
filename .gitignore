@@ -4,3 +4,5 @@ dist/
 *.log
 .hekate-keys/
 *.pem
+.e2e-extension/
+test-results/

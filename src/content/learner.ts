@@ -19,7 +19,7 @@ export function startLearning(): { ok: boolean; message: string } {
   host.style.position = "fixed";
   host.style.inset = "0 auto auto 0";
   host.style.zIndex = "2147483647";
-  const shadow = host.attachShadow({ mode: "closed" });
+  const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = panelMarkup();
   document.documentElement.append(host);
 
@@ -31,8 +31,8 @@ export function startLearning(): { ok: boolean; message: string } {
 
   const listeningDocuments = new Set<Document>();
   const onClick = (event: MouseEvent) => {
-    const target = event.target;
-    if (!(target instanceof Element) || !["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+    const target = event.target as Element | null;
+    if (!target || !["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const key = keySelect.value as LearnableFieldKey;
