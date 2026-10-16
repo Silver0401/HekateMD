@@ -4,19 +4,19 @@
 
 ## Estado actual
 
-Fase 2 implementada. HEKATE tiene ID estable, portal clínico mock, cobertura E2E en Chromium, selectores de respaldo, campos en iframe same-origin, reporte por campo, deshacer y paquete ZIP listo para distribución unlisted. No se publicó ni se hizo push.
+Fase 3 en curso. Además de Fase 2, HEKATE puede descargar un diagnóstico local del formulario activo que contiene solo estructura de campos (`tag`, `type`, `id`, `name` e índice de iframe same-origin), nunca valores. No se publicó ni se hizo push.
 
 ## Verificación
 
 - `npm run typecheck`: correcto.
-- `npm test`: 5 pruebas unitarias aprobadas.
-- `npm run test:e2e`: 2 pruebas E2E aprobadas en Chromium persistent context.
+- `npm test`: 6 pruebas unitarias aprobadas.
+- `npm run test:e2e`: 3 pruebas E2E aprobadas en Chromium persistent context.
 - `npm run build`: correcto; manifest y puntos de entrada presentes en `dist/`.
 - `npm run package`: correcto; `release/hekate-0.1.0.zip` pasa `unzip -t`.
 
 ## Siguiente acción
 
-Instalar el ZIP o `dist/` en una PC del consultorio y aprender el primer portal real. Ajustar selectores, opciones y cualquier iframe cross-origin según su DOM.
+Instalar `dist/` en una PC del consultorio, descargar primero el diagnóstico sin PHI y usarlo para aprender el primer portal real. Ajustar selectores solo con base en ese DOM.
 
 ## Cómo probar
 

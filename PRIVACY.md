@@ -12,6 +12,7 @@ HEKATE guarda localmente:
 
 - Tokens manuales y su fecha de expiración.
 - Configuración de conectores aprendidos: nombre, host, ruta, claves y selectores de campos.
+- Diagnósticos que el usuario descarga explícitamente: `tag`, `type`, `id`, `name` e índice de iframe same-origin; no contienen valores ni etiquetas.
 - El último reporte operativo de llenado, con nombres de claves y estados como llenado, no encontrado o valor inválido.
 
 Los conectores y reportes no contienen los valores enviados al formulario. Los valores anteriores necesarios para deshacer un llenado se mantienen temporalmente en memoria de la pestaña y se eliminan al deshacer, navegar o cerrar la pestaña.

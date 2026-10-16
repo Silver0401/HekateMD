@@ -70,6 +70,8 @@ El portal local usa exclusivamente datos ficticios e incluye inputs, select, rad
 6. Abre de nuevo el popup para revisar el resultado de cada campo o deshacer el último llenado.
 7. Confirma que el indicador del portal permanece en **Sin envíos**. HEKATE no pulsa Guardar.
 
+Antes de aprender un portal real, usa **Descargar diagnóstico del formulario** desde el popup. El archivo JSON se crea localmente y contiene solo `tag`, `type`, `id`, `name` e índice de iframe same-origin; no incluye valores, etiquetas, payloads ni tokens. Los iframes cross-origin se omiten.
+
 La prueba automatizada reproduce este recorrido en un contexto persistente de Chromium:
 
 ```bash
@@ -212,6 +214,7 @@ El conector debe validar antes de tocar el DOM, disparar los eventos que el form
 - Los mensajes externos requieren contrato válido y token vigente.
 - Los tokens se almacenan localmente con expiración; nunca se incluyen en respuestas o logs.
 - No se registran nombres, identificadores, motivos clínicos ni payloads.
+- El diagnóstico de formulario exporta exclusivamente metadatos estructurales de los controles accesibles, sin valores ni etiquetas.
 - Todos los orígenes reales deben usar HTTPS.
 - MV3 prohíbe código remoto y el build empaqueta todas las dependencias.
 

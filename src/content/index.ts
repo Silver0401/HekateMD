@@ -1,6 +1,7 @@
 import { getConnector } from "../connectors/registry";
 import { fillLearnedConnector, restoreFields, type LearnedFillOutcome } from "../connectors/learned-fill";
 import { connectorMatchesUrl, type LearnedConnector } from "../connectors/learned-store";
+import { captureFormStructure } from "./diagnostics";
 import { startLearning } from "./learner";
 
 interface FillMessage {
@@ -12,6 +13,10 @@ interface FillMessage {
 
 interface LearnMessage {
   type: "learner:start";
+}
+
+interface DiagnosticMessage {
+  type: "diagnostic:capture";
 }
 
 interface UndoMessage {
@@ -34,6 +39,10 @@ if (!window.__hekateContentReady) {
 
     if (isLearnMessage(message)) {
       sendResponse(startLearning());
+      return false;
+    }
+    if (isDiagnosticMessage(message)) {
+      sendResponse({ ok: true, structure: captureFormStructure() });
       return false;
     }
     if (isUndoMessage(message)) {
@@ -80,4 +89,8 @@ function isLearnMessage(value: unknown): value is LearnMessage {
 
 function isUndoMessage(value: unknown): value is UndoMessage {
   return typeof value === "object" && value !== null && (value as Partial<UndoMessage>).type === "connector:undo" && typeof (value as Partial<UndoMessage>).transactionId === "string";
+}
+
+function isDiagnosticMessage(value: unknown): value is DiagnosticMessage {
+  return typeof value === "object" && value !== null && (value as Partial<DiagnosticMessage>).type === "diagnostic:capture";
 }

@@ -1,5 +1,20 @@
 # Progreso de HEKATE
 
+## 2026-10-15 - Fase 3: diagnóstico sin PHI
+
+### Completado
+
+- Se verificó el estado previo: árbol Git limpio, historial local consistente con Fase 2, `npm run typecheck`, 5 pruebas unitarias, build y 2 E2E correctos.
+- Se agregó al popup **Descargar diagnóstico del formulario**, que genera un JSON local con solo `tag`, `type`, `id`, `name` y el índice de iframe same-origin. No lee ni conserva valores, texto clínico, tokens o payloads.
+- Los iframes cross-origin se excluyen de forma explícita y no se amplió `host_permissions` ni se agregó `<all_urls>`.
+- Se agregaron una unitaria y una E2E que comprueban la estructura capturada y la ausencia de valores de prueba.
+
+### Pendiente de producto
+
+- Ejecutar el diagnóstico y aprender el primer portal real desde una PC del consultorio, sin usar datos de pacientes.
+- Conocer el origen de cualquier iframe cross-origin antes de considerar un permiso de host mínimo.
+- Definir con CronosMD un emisor común antes de sustituir el token manual por OAuth u otro esquema institucional.
+
 ## 2026-10-15 - Fase 2: preparación para consultorio
 
 ### Completado

@@ -100,3 +100,9 @@ El modo aprender escucha el documento principal y los iframes same-origin, y gua
 ## 2026-10-15 - Empaquetado unlisted
 
 `npm run package` reconstruye `dist/` y crea un ZIP con sus archivos en la raíz mediante la utilidad estándar `zip`; no firma, sube ni publica. `PRIVACY.md` declara procesamiento local, ausencia de telemetría y control del usuario, y queda listo como texto de política para una futura ficha unlisted.
+
+## 2026-10-15 - Fase 3: diagnóstico seguro antes del portal real
+
+La Fase 3 incluye endurecimiento y verificaciones que no dependen del consultorio: se conserva la validación actual de origen exacto, contrato, token con expiración y comparación por digest; se añade una captura explícita desde el popup que descarga solo la estructura de campos accesibles (`tag`, `type`, `id`, `name` y marco same-origin), sin valores ni etiquetas que puedan contener PHI. La captura usa el mismo permiso temporal `activeTab` y no agrega permisos ni telemetría.
+
+La exportación e importación de mapeos no se rehace porque ya existe desde Fase 1 y valida conectores antes de persistirlos. Se posponen OAuth, cambios al token compartido, conectores específicos, hosts nuevos, iframes cross-origin y publicación: requieren respectivamente un emisor común, decisiones de CronosMD, el DOM/origen real del portal o decisión del dueño. La prueba E2E debe asegurar que el diagnóstico no contiene valores de prueba.

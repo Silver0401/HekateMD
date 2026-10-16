@@ -113,6 +113,19 @@ test("aprende una ruta SPA y reporta campo ausente y valor inválido", async () 
   expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
 });
 
+test("captura un diagnóstico sin valores del formulario", async () => {
+  await portal.goto("http://localhost:3000/portal/patient");
+  const tabId = await tabIdFor(portal.url());
+  await worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] }), tabId);
+  const response = await worker.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: "diagnostic:capture" }), tabId);
+
+  expect(response.ok).toBe(true);
+  expect(response.structure.fields).toContainEqual({ tag: "input", type: "text", id: "patient-name-primary", name: "givenName", frame: null });
+  expect(response.structure.fields).toContainEqual({ tag: "input", type: "text", id: "contact-phone", name: "phone", frame: 0 });
+  expect(JSON.stringify(response.structure)).not.toContain("Ada");
+  expect(JSON.stringify(response.structure)).not.toContain("5550001122");
+});
+
 async function startLearning(page: Page): Promise<void> {
   const tabId = await tabIdFor(page.url());
   await worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] }), tabId);

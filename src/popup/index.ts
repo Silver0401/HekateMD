@@ -6,6 +6,7 @@ const indicator = document.querySelector<HTMLSpanElement>("#status-indicator")!;
 const message = document.querySelector<HTMLParagraphElement>("#status-message")!;
 const demoButton = document.querySelector<HTMLButtonElement>("#run-demo")!;
 const learnButton = document.querySelector<HTMLButtonElement>("#learn-form")!;
+const diagnosticButton = document.querySelector<HTMLButtonElement>("#capture-diagnostic")!;
 const report = document.querySelector<HTMLElement>("#fill-report")!;
 const results = document.querySelector<HTMLUListElement>("#field-results")!;
 const undoButton = document.querySelector<HTMLButtonElement>("#undo-fill")!;
@@ -41,6 +42,27 @@ learnButton.addEventListener("click", async () => {
     setState("Aprendiendo", "Selecciona una clave y haz clic en cada campo de la página.", "success");
   } catch (error) {
     setState("Atención", error instanceof Error ? error.message : "No fue posible activar el modo aprender.", "error");
+  }
+  setBusy(false);
+});
+
+diagnosticButton.addEventListener("click", async () => {
+  setBusy(true);
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error("Abre primero el formulario web que quieres diagnosticar.");
+    let response: { ok: boolean; structure?: unknown };
+    try {
+      response = await chrome.tabs.sendMessage(tab.id, { type: "diagnostic:capture" });
+    } catch {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/index.js"] });
+      response = await chrome.tabs.sendMessage(tab.id, { type: "diagnostic:capture" });
+    }
+    if (!response.ok || !response.structure) throw new Error("No fue posible capturar la estructura del formulario.");
+    downloadDiagnostic(response.structure);
+    setState("Diagnóstico listo", "Se descargó la estructura de campos sin valores.", "success");
+  } catch (error) {
+    setState("Atención", error instanceof Error ? error.message : "No fue posible capturar el diagnóstico.", "error");
   }
   setBusy(false);
 });
@@ -90,8 +112,18 @@ function send(payload: InternalMessage): Promise<unknown> {
 function setBusy(busy: boolean): void {
   demoButton.disabled = busy;
   learnButton.disabled = busy;
+  diagnosticButton.disabled = busy;
   undoButton.disabled = busy;
   demoButton.textContent = busy ? "Ejecutando..." : "Abrir y rellenar demo";
+}
+
+function downloadDiagnostic(structure: unknown): void {
+  const blob = new Blob([`${JSON.stringify(structure, null, 2)}\n`], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "hekate-form-structure.json";
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 function setState(label: string, detail: string, state: "success" | "error"): void {
