@@ -126,6 +126,49 @@ test("captura un diagnóstico sin valores del formulario", async () => {
   expect(JSON.stringify(response.structure)).not.toContain("5550001122");
 });
 
+test("vincula, lista, imprime y rellena desde el backend Cronos local", async () => {
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options/index.html`);
+  await options.locator('#cronos-link-form [name="code"]').fill("HEKATE01");
+  await options.locator('#cronos-link-form [name="name"]').fill("PC E2E");
+  await options.locator('#cronos-link-form [name="environment"]').selectOption("local");
+  await options.locator("#cronos-link-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(options.locator("#cronos-link-status")).toContainText("Vigente");
+  await options.close();
+
+  await portal.goto("http://localhost:3000/portal/patient");
+  const clinic = await context.newPage();
+  await clinic.goto(`chrome-extension://${extensionId}/clinic/index.html`);
+  await expect(clinic.locator("#patients button")).toHaveCount(1);
+  await clinic.locator("#patients button").click();
+  await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
+  await expect(clinic.locator(".note-text")).toContainText("Evolución ficticia");
+  await expect(clinic.locator(".prescription-card")).toHaveCount(1);
+
+  await clinic.evaluate(() => {
+    window.print = () => { window.__printCalled = true; };
+  });
+  await clinic.locator(".prescription-card button").click();
+  expect(await clinic.evaluate(() => window.__printCalled)).toBe(true);
+  await expect(clinic.locator(".prescription-print")).toContainText("Medicamento ficticio");
+
+  await clinic.locator("#fill-form").click();
+  await expect(clinic.locator("#fill-feedback")).toContainText("campos rellenados");
+  await expect(portal.locator("[name=givenName]")).toHaveValue("Ada");
+  await expect(portal.locator("[name=familyName]")).toHaveValue("Prueba Local");
+  await expect(portal.frameLocator("iframe").locator("#contact-phone")).toHaveValue("5550001122");
+  expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
+
+  const storage = await worker.evaluate(async () => JSON.stringify({
+    local: await chrome.storage.local.get(),
+    session: await chrome.storage.session.get()
+  }));
+  for (const phi of ["Ada Prueba Local", "MOCK900101MNLCCC01", "Evolución ficticia", "Medicamento ficticio", "5550001122"]) {
+    expect(storage).not.toContain(phi);
+  }
+  await clinic.close();
+});
+
 async function startLearning(page: Page): Promise<void> {
   const tabId = await tabIdFor(page.url());
   await worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] }), tabId);
@@ -177,5 +220,6 @@ async function tabIdFor(url: string): Promise<number> {
 declare global {
   interface Window {
     __mockSubmitCount?: number;
+    __printCalled?: boolean;
   }
 }

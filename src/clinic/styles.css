@@ -1,0 +1,65 @@
+.clinic { min-width: 48rem; min-height: 100vh; background: var(--surface); }
+.clinic-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); background: var(--bg); }
+.clinic-header .brand { margin: 0; }
+.clinic-actions { display: flex; gap: .5rem; }
+.clinic-actions .secondary { width: auto; margin: 0; }
+.clinic-shell { display: grid; grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); min-height: calc(100vh - 5rem); }
+.patient-panel { padding: 1.5rem; border-right: 1px solid var(--line); background: var(--bg); }
+.patient-panel > p { font-size: .82rem; }
+.patient-list { display: grid; gap: .45rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.patient-list button { width: 100%; padding: .8rem; border: 1px solid var(--line); border-radius: .55rem; color: var(--ink); background: var(--bg); text-align: left; }
+.patient-list button:hover, .patient-list button[aria-current="true"] { border-color: var(--primary); background: var(--surface); }
+.patient-list strong, .patient-list span { display: block; }
+.patient-list span { margin-top: .25rem; color: var(--muted); font-size: .72rem; }
+.detail-panel { padding: clamp(1.5rem, 4vw, 3rem); }
+.empty-clinic { display: grid; min-height: 18rem; place-content: center; text-align: center; }
+.patient-heading, .clinical-card, .prescriptions { max-width: 64rem; margin: 0 auto 1rem; padding: 1.35rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--bg); }
+.patient-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.patient-heading p, .clinical-card .section-heading p, .prescriptions > div > p { margin: 0; color: var(--primary); font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.patient-heading h2 { margin: .2rem 0; font-size: 1.45rem; }
+.patient-heading > div:last-child { display: flex; gap: .5rem; color: var(--muted); font-size: .78rem; }
+.clinical-card .section-heading { align-items: flex-start; }
+.clinical-card h3, .prescriptions h3 { margin: .25rem 0 0; }
+.note-text { margin: 1.25rem 0 0; color: var(--ink); white-space: pre-wrap; }
+.fill-controls { display: flex; gap: .5rem; align-items: flex-end; }
+.fill-controls select { min-height: 2.5rem; padding: .45rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--bg); }
+.fill-controls .primary { width: auto; white-space: nowrap; }
+.no-connectors { max-width: 14rem; color: var(--muted); font-size: .75rem; text-align: right; }
+.prescription-card { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; }
+.prescription-head { display: flex; justify-content: space-between; gap: 1rem; }
+.prescription-head strong, .prescription-head time { display: block; }
+.prescription-head time { margin-top: .25rem; color: var(--muted); font-size: .72rem; }
+.prescription-head .secondary { width: auto; margin: 0; }
+.prescription-card ol { margin: 1rem 0 0; padding-left: 1.4rem; }
+.prescription-card li + li { margin-top: .8rem; }
+.prescription-card li span { display: block; margin-top: .2rem; color: var(--muted); font-size: .78rem; }
+.print-area { display: none; }
+
+@media (max-width: 52rem) {
+  .clinic { min-width: 0; }
+  .clinic-header, .patient-heading, .clinical-card .section-heading, .fill-controls { align-items: stretch; flex-direction: column; }
+  .clinic-shell { grid-template-columns: 1fr; }
+  .patient-panel { border-right: 0; border-bottom: 1px solid var(--line); }
+  .patient-heading { align-items: flex-start; }
+  .fill-controls .primary { width: 100%; }
+}
+
+@media print {
+  @page { margin: 14mm; size: letter; }
+  body.is-printing > :not(.print-area) { display: none !important; }
+  body.is-printing .print-area { display: block; color: #111; background: #fff; }
+  .prescription-print { font-family: Georgia, "Times New Roman", serif; }
+  .prescription-print header { display: flex; justify-content: space-between; padding-bottom: 1rem; border-bottom: 2px solid #111; }
+  .prescription-print header span { display: block; margin-top: .2rem; }
+  .prescription-print header > strong { font-family: Arial, sans-serif; font-size: .75rem; }
+  .prescription-print section { position: relative; padding: 1rem 0; border-bottom: 1px solid #999; }
+  .prescription-print section p { margin: 0; color: #444; font-family: Arial, sans-serif; font-size: .7rem; text-transform: uppercase; }
+  .prescription-print section h2 { margin: .25rem 0; }
+  .prescription-print section time { position: absolute; top: 1rem; right: 0; }
+  .prescription-print ol { padding-left: 1.5rem; }
+  .prescription-print li { margin: 1.5rem 0; break-inside: avoid; }
+  .prescription-print li p { margin: .3rem 0; color: #111; }
+  .prescription-print footer { margin-top: 4rem; text-align: center; }
+  .prescription-print footer div { width: 16rem; margin: 0 auto 1rem; padding-top: .5rem; border-top: 1px solid #111; }
+  .prescription-print footer p { color: #444; font-family: Arial, sans-serif; font-size: .7rem; }
+}

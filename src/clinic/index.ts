@@ -1,0 +1,171 @@
+import "../ui.css";
+import "./styles.css";
+import { getCronosPatient, listCronosPatients, type HekatePatientDetail, type HekatePatientSummary } from "../cronos/client";
+import { listLearnedConnectors, toPublicConnector, type PublicLearnedConnector } from "../connectors/learned-store";
+
+const patientsElement = document.querySelector<HTMLUListElement>("#patients")!;
+const detailElement = document.querySelector<HTMLElement>("#detail")!;
+const statusElement = document.querySelector<HTMLParagraphElement>("#clinic-status")!;
+const printArea = document.querySelector<HTMLElement>("#print-area")!;
+let patients: HekatePatientSummary[] = [];
+let detail: HekatePatientDetail | null = null;
+
+void loadPatients();
+document.querySelector("#refresh")!.addEventListener("click", () => void loadPatients());
+document.querySelector("#open-options")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
+window.addEventListener("afterprint", clearPrint);
+window.addEventListener("pagehide", clearClinicalMemory);
+
+async function loadPatients(): Promise<void> {
+  statusElement.textContent = "Consultando Cronos…";
+  patientsElement.replaceChildren();
+  clearDetail();
+  try {
+    patients = await listCronosPatients();
+    statusElement.textContent = patients.length ? `${patients.length} pacientes disponibles.` : "No hay pacientes recientes.";
+    patientsElement.replaceChildren(...patients.map(patientButton));
+  } catch (error) {
+    statusElement.textContent = error instanceof Error ? error.message : "No fue posible consultar Cronos.";
+  }
+}
+
+function patientButton(patient: HekatePatientSummary): HTMLLIElement {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  const name = document.createElement("strong");
+  const meta = document.createElement("span");
+  name.textContent = patient.fullName;
+  meta.textContent = [patient.luid, patient.birthDate].filter(Boolean).join(" · ");
+  button.append(name, meta);
+  button.addEventListener("click", () => void loadDetail(patient.id, button));
+  item.append(button);
+  return item;
+}
+
+async function loadDetail(id: string, button: HTMLButtonElement): Promise<void> {
+  document.querySelectorAll(".patient-list button").forEach((item) => item.removeAttribute("aria-current"));
+  button.setAttribute("aria-current", "true");
+  detailElement.innerHTML = '<div class="empty-clinic"><p>Cargando expediente…</p></div>';
+  try {
+    detail = await getCronosPatient(id);
+    await renderDetail(detail);
+  } catch (error) {
+    clearDetail();
+    detailElement.innerHTML = `<div class="empty-clinic"><h2>No disponible</h2><p>${escapeHtml(error instanceof Error ? error.message : "No fue posible abrir el expediente.")}</p></div>`;
+  }
+}
+
+async function renderDetail(value: HekatePatientDetail): Promise<void> {
+  const connectors = (await listLearnedConnectors()).map(toPublicConnector);
+  const diagnoses = value.latestNote?.diagnoses.map((diagnosis) =>
+    diagnosis.cie ? `${diagnosis.name} (${diagnosis.cie})` : diagnosis.name
+  ).join(", ") ?? "Sin diagnósticos en la última nota";
+  detailElement.innerHTML = `
+    <header class="patient-heading">
+      <div><p>Paciente</p><h2>${escapeHtml(value.patient.fullName)}</h2><span>${escapeHtml(value.patient.luid)}</span></div>
+      <div><span>${escapeHtml(value.patient.birthDate || "Sin fecha")}</span><span>${escapeHtml(value.patient.sex || "Sin sexo")}</span></div>
+    </header>
+    <section class="clinical-card">
+      <div class="section-heading"><div><p>Última evolución</p><h3>${escapeHtml(diagnoses)}</h3></div>${fillControls(connectors)}</div>
+      <p class="note-text">${escapeHtml(value.latestNote?.text || "No hay nota de evolución disponible.")}</p>
+      <p id="fill-feedback" class="feedback" role="status" aria-live="polite"></p>
+    </section>
+    <section class="prescriptions" aria-labelledby="prescriptions-title">
+      <div><p>Tratamiento</p><h3 id="prescriptions-title">Recetas</h3></div>
+      <div id="prescription-list"></div>
+    </section>`;
+
+  const select = detailElement.querySelector<HTMLSelectElement>("#connector-select");
+  const fillButton = detailElement.querySelector<HTMLButtonElement>("#fill-form");
+  fillButton?.addEventListener("click", () => void fillPortal(select?.value ?? ""));
+  const list = detailElement.querySelector<HTMLDivElement>("#prescription-list")!;
+  if (!value.prescriptions.length) {
+    list.innerHTML = '<p class="empty-state">No hay recetas registradas.</p>';
+    return;
+  }
+  list.replaceChildren(...value.prescriptions.map((prescription, index) => {
+    const article = document.createElement("article");
+    article.className = "prescription-card";
+    article.innerHTML = `
+      <div class="prescription-head"><div><strong>Receta ${index + 1}</strong><time>${formatDate(prescription.prescribedAt)}</time></div><button class="secondary" type="button">Imprimir</button></div>
+      <ol>${prescription.medications.map((drug) => `<li><strong>${escapeHtml(drug.name)}</strong>${drug.commercialName ? ` · ${escapeHtml(drug.commercialName)}` : ""}<span>${escapeHtml([drug.presentation, drug.dosage, drug.course].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>`;
+    article.querySelector("button")!.addEventListener("click", () => printPrescription(value, prescription.id));
+    return article;
+  }));
+}
+
+function fillControls(connectors: PublicLearnedConnector[]): string {
+  if (!connectors.length) return '<span class="no-connectors">Aprende un formulario desde el popup</span>';
+  return `<div class="fill-controls"><label>Destino<select id="connector-select">${connectors.map((connector) => `<option value="${escapeHtml(connector.id)}">${escapeHtml(connector.name)} · ${escapeHtml(connector.host)}</option>`).join("")}</select></label><button id="fill-form" class="primary" type="button">Rellenar formulario</button></div>`;
+}
+
+async function fillPortal(target: string): Promise<void> {
+  if (!detail || !target) return;
+  const feedback = detailElement.querySelector<HTMLParagraphElement>("#fill-feedback")!;
+  feedback.textContent = "Rellenando portal…";
+  const response = await chrome.runtime.sendMessage({
+    type: "router:dispatch",
+    request: {
+      app: "cronos",
+      action: "fill",
+      target,
+      payload: {
+        nombre: detail.patient.names,
+        apellidos: [detail.patient.middleName, detail.patient.lastName].filter(Boolean).join(" "),
+        nombreCompleto: detail.patient.fullName,
+        fechaNacimiento: detail.patient.birthDate,
+        sexo: detail.patient.sex,
+        curp: detail.patient.curp ?? "",
+        telefono: detail.patient.phone ?? "",
+        diagnostico: detail.latestNote?.diagnoses.map((item) => item.name).join(", ") ?? "",
+        notas: detail.latestNote?.text ?? ""
+      }
+    }
+  });
+  feedback.textContent = response.ok
+    ? `${response.data.fieldsFilled} campos rellenados. Revisa el portal antes de guardar.`
+    : response.error?.message ?? "No fue posible rellenar el portal.";
+}
+
+function printPrescription(value: HekatePatientDetail, prescriptionId: string): void {
+  const prescription = value.prescriptions.find((item) => item.id === prescriptionId);
+  if (!prescription) return;
+  printArea.innerHTML = `
+    <article class="prescription-print">
+      <header><div><p>RECETA MÉDICA</p><h1>${escapeHtml(value.doctor.name)}</h1><span>${value.doctor.cedula ? `Cédula ${escapeHtml(value.doctor.cedula)}` : ""}</span><span>${escapeHtml(value.doctor.institute ?? "")}</span></div><strong>HEKATE / CRONOS</strong></header>
+      <section><p>Paciente</p><h2>${escapeHtml(value.patient.fullName)}</h2><span>${escapeHtml(value.patient.birthDate)}</span><time>${formatDate(prescription.prescribedAt)}</time></section>
+      <ol>${prescription.medications.map((drug) => `<li><h3>${escapeHtml(drug.name)}${drug.commercialName ? ` · ${escapeHtml(drug.commercialName)}` : ""}</h3><p>${escapeHtml(drug.presentation)}</p><p>${escapeHtml(drug.dosage)}</p><p>${escapeHtml(drug.course)}</p></li>`).join("")}</ol>
+      <footer><div>Firma del médico</div><p>Documento clínico confidencial. Verifique indicaciones y datos antes de usarlo.</p></footer>
+    </article>`;
+  document.body.classList.add("is-printing");
+  window.print();
+}
+
+function clearPrint(): void {
+  document.body.classList.remove("is-printing");
+  printArea.replaceChildren();
+}
+
+function clearDetail(): void {
+  detail = null;
+  detailElement.innerHTML = '<div class="empty-clinic"><h2>Selecciona un paciente</h2><p>Los datos se consultan al momento y no se guardan en la extensión.</p></div>';
+}
+
+function clearClinicalMemory(): void {
+  patients = [];
+  detail = null;
+  patientsElement.replaceChildren();
+  detailElement.replaceChildren();
+  printArea.replaceChildren();
+}
+
+function formatDate(value?: string): string {
+  if (!value) return "Fecha no disponible";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("es-MX", { dateStyle: "long" });
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]!);
+}

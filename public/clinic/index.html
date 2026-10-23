@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pacientes · HEKATE</title>
+    <link rel="stylesheet" href="./index.css" />
+  </head>
+  <body class="clinic">
+    <header class="clinic-header">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">H</span>
+        <div><h1>Pacientes de Cronos</h1><p>Consulta temporal de solo lectura</p></div>
+      </div>
+      <div class="clinic-actions">
+        <button id="refresh" class="secondary" type="button">Actualizar</button>
+        <button id="open-options" class="secondary" type="button">Vinculación</button>
+      </div>
+    </header>
+    <main class="clinic-shell">
+      <aside class="patient-panel" aria-labelledby="patients-title">
+        <h2 id="patients-title">Pacientes recientes</h2>
+        <p id="clinic-status" role="status" aria-live="polite">Cargando…</p>
+        <ul id="patients" class="patient-list"></ul>
+      </aside>
+      <section id="detail" class="detail-panel" aria-live="polite">
+        <div class="empty-clinic"><h2>Selecciona un paciente</h2><p>Los datos se consultan al momento y no se guardan en la extensión.</p></div>
+      </section>
+    </main>
+    <section id="print-area" class="print-area" aria-label="Receta imprimible"></section>
+    <script src="./index.js"></script>
+  </body>
+</html>

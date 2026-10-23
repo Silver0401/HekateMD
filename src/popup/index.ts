@@ -10,6 +10,7 @@ const diagnosticButton = document.querySelector<HTMLButtonElement>("#capture-dia
 const report = document.querySelector<HTMLElement>("#fill-report")!;
 const results = document.querySelector<HTMLUListElement>("#field-results")!;
 const undoButton = document.querySelector<HTMLButtonElement>("#undo-fill")!;
+const clinicButton = document.querySelector<HTMLButtonElement>("#open-clinic")!;
 
 void refreshStatus();
 
@@ -68,6 +69,7 @@ diagnosticButton.addEventListener("click", async () => {
 });
 
 document.querySelector("#open-options")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
+clinicButton.addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("clinic/index.html") }));
 
 undoButton.addEventListener("click", async () => {
   undoButton.disabled = true;
@@ -113,6 +115,7 @@ function setBusy(busy: boolean): void {
   demoButton.disabled = busy;
   learnButton.disabled = busy;
   diagnosticButton.disabled = busy;
+  clinicButton.disabled = busy;
   undoButton.disabled = busy;
   demoButton.textContent = busy ? "Ejecutando..." : "Abrir y rellenar demo";
 }

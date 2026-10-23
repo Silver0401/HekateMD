@@ -1,6 +1,6 @@
 # Política de privacidad de HEKATE
 
-**Última actualización:** 15 de octubre de 2026
+**Última actualización:** 21 de octubre de 2026
 
 HEKATE es una extensión local para Google Chrome que ayuda a transferir datos desde aplicaciones clínicas autorizadas hacia formularios abiertos por el usuario. HEKATE únicamente rellena campos; nunca envía, guarda ni confirma el formulario del sistema externo.
 
@@ -11,6 +11,7 @@ Durante una acción de llenado, HEKATE recibe los datos que la aplicación autor
 HEKATE guarda localmente:
 
 - Tokens manuales y su fecha de expiración.
+- El token temporal de dispositivo emitido por Cronos, su vencimiento y el entorno seleccionado.
 - Configuración de conectores aprendidos: nombre, host, ruta, claves y selectores de campos.
 - Diagnósticos que el usuario descarga explícitamente: `tag`, `type`, `id`, `name` e índice de iframe same-origin; no contienen valores ni etiquetas.
 - El último reporte operativo de llenado, con nombres de claves y estados como llenado, no encontrado o valor inválido.
@@ -19,7 +20,9 @@ Los conectores y reportes no contienen los valores enviados al formulario. Los v
 
 ## Uso y transmisión
 
-HEKATE usa los datos únicamente para rellenar el formulario que el usuario tiene abierto. No vende, comparte, analiza ni utiliza los datos con fines publicitarios. No transmite datos, tokens, métricas ni telemetría a servidores del desarrollador ni a terceros.
+HEKATE consulta el backend oficial de Cronos cuando el usuario abre su vista clínica para listar sus pacientes, recetas y la nota de evolución más reciente. Usa esos datos únicamente para mostrarlos, imprimir una receta o rellenar el formulario que el usuario tiene abierto. No vende, comparte, analiza ni utiliza los datos con fines publicitarios. No transmite métricas ni telemetría a terceros.
+
+Los datos clínicos consultados permanecen en memoria y en el DOM de la vista clínica; no se escriben en `chrome.storage`, archivos ni registros y se descartan al cerrar la página.
 
 La extensión no incorpora servicios analíticos, publicidad, seguimiento ni código remoto. Toda su ejecución está incluida en el paquete instalado.
 
@@ -28,7 +31,7 @@ La extensión no incorpora servicios analíticos, publicidad, seguimiento ni có
 - `storage`: conserva tokens y configuración local.
 - `activeTab`: permite actuar temporalmente sobre la pestaña elegida por el usuario.
 - `scripting`: inyecta el código local de llenado en esa pestaña.
-- Permisos de host explícitos: habilitan únicamente conectores estáticos declarados.
+- Permisos de host explícitos: habilitan únicamente el backend oficial de Cronos, su variante local de desarrollo y conectores estáticos declarados.
 
 HEKATE no solicita `<all_urls>` ni acceso general al historial de navegación.
 

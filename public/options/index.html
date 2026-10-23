@@ -19,6 +19,19 @@
       <div id="apps" class="app-list"></div>
       <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
 
+      <section class="connector-settings" aria-labelledby="cronos-link-title">
+        <div class="section-heading">
+          <div><h2 id="cronos-link-title">Vincular pacientes de Cronos</h2><p>Usa el código temporal generado en Mi cuenta. La contraseña nunca entra a HEKATE.</p></div>
+          <span id="cronos-link-status" class="indicator">Sin vincular</span>
+        </div>
+        <form id="cronos-link-form" class="link-form">
+          <label>Código de 8 caracteres<input name="code" minlength="8" maxlength="8" pattern="[A-Za-z0-9]{8}" autocomplete="one-time-code" required /></label>
+          <label>Nombre de esta PC<input name="name" maxlength="80" value="PC del consultorio" required /></label>
+          <label>Backend<select name="environment"><option value="development" selected>Cronos desarrollo (dev)</option><option value="production">Cronos producción</option><option value="local">Localhost:3030 (desarrollo)</option></select></label>
+          <div class="actions"><button class="primary" type="submit">Vincular</button><button id="unlink-cronos" class="text-button" type="button">Olvidar en esta PC</button></div>
+        </form>
+      </section>
+
       <section class="connector-settings" aria-labelledby="connectors-title">
         <div class="section-heading">
           <div>
@@ -35,7 +48,7 @@
 
       <aside class="security-note">
         <h2>Seguridad local</h2>
-        <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE no registra datos de pacientes ni los envía a servicios externos.</p>
+        <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE consulta datos al backend de Cronos solo cuando abres la vista clínica; no guarda pacientes, notas ni recetas.</p>
       </aside>
     </main>
     <script src="./index.js"></script>

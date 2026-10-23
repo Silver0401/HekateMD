@@ -110,6 +110,17 @@ NEXT_PUBLIC_HEKATE_TOKEN=TOKEN_MANUAL_DE_AL_MENOS_16_CARACTERES
 
 Si Cronos indica que HEKATE no está disponible, confirma que usa la ID estable anterior. Si no encuentra la pestaña destino, vuelve a abrir el popup de HEKATE sobre esa pestaña para renovar `activeTab`.
 
+## Consultar pacientes de Cronos sin abrir cronosmd.com
+
+1. En **Mi cuenta** de Cronos, genera un código Hekate. Dura pocos minutos y funciona una sola vez.
+2. Abre **Configurar aplicaciones** en Hekate y pega el código en **Vincular pacientes de Cronos**.
+3. Nombra la computadora y deja seleccionado **Cronos producción**. `Localhost:3030` es solo para desarrollo.
+4. Desde el popup abre **Pacientes de Cronos**.
+5. Selecciona un paciente para ver su evolución más reciente y recetas. Cada receta se puede imprimir con el diálogo nativo de Chrome.
+6. Para rellenar un portal, mantenlo abierto, aprende primero su formulario y elige ese conector desde el detalle del paciente.
+
+La vinculación usa un token de dispositivo de solo lectura. El token puede revocarse desde Mi cuenta de Cronos; la contraseña nunca entra a Hekate. Los datos clínicos se consultan al momento y no se guardan en `chrome.storage`.
+
 ## Permisos
 
 | Permiso | Uso |
@@ -117,7 +128,7 @@ Si Cronos indica que HEKATE no está disponible, confirma que usa la ID estable 
 | `storage` | Guardar tokens manuales y su fecha de expiración en `chrome.storage.local`. |
 | `scripting` | Inyectar el content script empaquetado cuando una pestaña destino aún no lo tiene. |
 | `activeTab` | Aprender y operar sobre cualquier formulario que el usuario active explícitamente desde el popup, incluidas intranets `10.x.x.x`. |
-| `host_permissions` | Mantener únicamente conectores estáticos enumerados; los conectores aprendidos no amplían esta lista. |
+| `host_permissions` | Consultar el backend oficial de Cronos, `localhost:3030` en desarrollo y mantener únicamente conectores estáticos enumerados; los conectores aprendidos no amplían esta lista. |
 
 Los placeholders de conectores estáticos son `https://expediente-local.example/*` y `https://salud.gob.example/*`. El modo aprender no los necesita y nunca agrega `<all_urls>`.
 

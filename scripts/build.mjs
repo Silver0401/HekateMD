@@ -13,6 +13,7 @@ const build = await context({
   entryPoints: [
     "src/background/index.ts",
     "src/content/index.ts",
+    "src/clinic/index.ts",
     "src/options/index.ts",
     "src/popup/index.ts"
   ],

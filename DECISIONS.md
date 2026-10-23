@@ -1,5 +1,17 @@
 # Decisiones de HEKATE
 
+## 2026-10-21 - Cronos directo con token opaco de solo lectura
+
+HEKATE no recibe contraseña ni JWT clínico general. La vinculación canjea un código corto de un solo uso por una credencial revocable con scope fijo, emitida por endpoints exclusivos del backend. El token puede persistir en el almacenamiento local protegido por el perfil de Chrome; la PHI no.
+
+La vista clínica es una página propia de la extensión, no el popup. Esto permite una lista y detalle legibles, responsive e imprimibles sin ampliar el popup utilitario ni introducir un framework.
+
+Las recetas se imprimen como HTML/CSS empaquetado mediante `window.print()`. Se descartó llevar `@react-pdf/renderer` al bundle: no aporta seguridad ni fidelidad necesaria al v1 y aumentaría considerablemente el paquete.
+
+El llenado no crea un segundo pipeline. La página clínica arma el payload plano y envía el mensaje interno `router:dispatch`; el background conserva selección de pestaña, inyección, reporte sanitizado y deshacer.
+
+Los únicos hosts permanentes nuevos son Railway producción y `localhost:3030`. Los portales aprendidos siguen dependiendo de `activeTab`; no se agregó `<all_urls>`.
+
 ## 2026-10-14 - Bundler: esbuild
 
 Se eligió `esbuild` con un script de build pequeño en lugar de Vite con `@crxjs/vite-plugin`.

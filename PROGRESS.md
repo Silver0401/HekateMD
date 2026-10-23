@@ -1,5 +1,30 @@
 # Progreso de HEKATE
 
+## 2026-10-21 - Fase 4: extensión de Cronos con lectura directa
+
+### Completado
+
+- Se añadió una sesión de dispositivo Cronos separada de los tokens manuales del router. Solo persiste token, expiración, ID de dispositivo y entorno; pacientes, notas y recetas permanecen en memoria/DOM y se limpian al cerrar la página clínica.
+- Opciones canjea el código temporal contra Railway o `localhost:3030`. El manifest limita los hosts nuevos a esos dos backends.
+- La página `clinic/` lista pacientes recientes, abre detalle, muestra la última evolución y recetas, e imprime una receta mediante HTML/CSS local y `window.print`, sin CDN ni dependencia PDF.
+- **Rellenar formulario** reutiliza `router:dispatch` y los conectores aprendidos; manda el payload en memoria al content script y nunca pulsa Guardar.
+- El popup abre la página clínica. `PRIVACY.md` refleja la consulta al backend oficial y la ausencia de persistencia de PHI.
+- `npm run portal` levanta también un backend ficticio en `:3030`. La cuarta E2E cubre vínculo, lista, detalle, impresión, fill, cero submits y ausencia de PHI en `chrome.storage.local/session`.
+
+### Verificación
+
+- `npm run typecheck`: correcto.
+- `npm test`: 6/6.
+- `npm run test:e2e`: 4/4.
+- `npm run build`: correcto.
+- `npm run package` y `unzip -t release/hekate-0.1.0.zip`: correctos.
+
+### Pendiente de producción
+
+- Desplegar primero el backend Cronos y configurar TTL si se apartan de 10 minutos/30 días.
+- Reinstalar el `dist/` nuevo en la PC del consultorio y comprobar conectividad a Railway.
+- Aprender el portal real con datos ficticios y declarar por separado cualquier iframe cross-origin conocido.
+
 ## 2026-10-15 - Fase 3: diagnóstico sin PHI
 
 ### Completado
