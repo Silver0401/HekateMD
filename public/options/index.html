@@ -27,7 +27,9 @@
         <form id="cronos-link-form" class="link-form">
           <label>Código de 8 caracteres<input name="code" minlength="8" maxlength="8" pattern="[A-Za-z0-9]{8}" autocomplete="one-time-code" required /></label>
           <label>Nombre de esta PC<input name="name" maxlength="80" value="PC del consultorio" required /></label>
-          <label>Backend<select name="environment"><option value="development" selected>Cronos desarrollo (dev)</option><option value="production">Cronos producción</option><option value="local">Localhost:3030 (desarrollo)</option></select></label>
+          <label>Conexión<select name="transport"><option value="apps-script" selected>Apps Script de Google (recomendado)</option><option value="direct">Directo al backend</option></select></label>
+          <label>URL del Apps Script<input name="relayUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" /></label>
+          <label>Backend (solo conexión directa)<select name="environment"><option value="development" selected>Cronos desarrollo (dev)</option><option value="production">Cronos producción</option><option value="local">Localhost:3030 (desarrollo)</option></select></label>
           <div class="actions"><button class="primary" type="submit">Vincular</button><button id="unlink-cronos" class="text-button" type="button">Olvidar en esta PC</button></div>
         </form>
       </section>
@@ -48,7 +50,7 @@
 
       <aside class="security-note">
         <h2>Seguridad local</h2>
-        <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE consulta datos al backend de Cronos solo cuando abres la vista clínica; no guarda pacientes, notas ni recetas.</p>
+        <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE consulta datos a Cronos (a través del Apps Script o directo al backend) solo cuando abres la vista clínica; no guarda pacientes, notas ni recetas.</p>
       </aside>
     </main>
     <script src="./index.js"></script>

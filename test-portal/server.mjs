@@ -21,6 +21,37 @@ const mockPatient = {
   phone: "5550001122"
 };
 
+const relayResponses = new Map();
+
+function readBody(request) {
+  return new Promise((resolve) => {
+    let body = "";
+    request.on("data", (chunk) => { body += chunk; });
+    request.on("end", () => resolve(body));
+  });
+}
+
+async function relay(message) {
+  const base = "http://127.0.0.1:3030";
+  const target = message.action === "redeem"
+    ? fetch(`${base}/hekate-devices`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "redeem", code: message.code, name: message.name })
+    })
+    : message.action === "list" || message.action === "detail"
+      ? fetch(`${base}/hekate-data${message.action === "detail" ? `/${encodeURIComponent(message.id)}` : ""}`, {
+        headers: { "x-hekate-token": message.token ?? "" }
+      })
+      : null;
+  if (!target) return { ok: false, status: 400, message: "Acción no permitida." };
+  const response = await target;
+  const body = await response.json().catch(() => null);
+  return response.ok
+    ? { ok: true, status: response.status, data: body }
+    : { ok: false, status: response.status, message: body?.message ?? "Cronos no respondió correctamente." };
+}
+
 const backend = createServer(async (request, response) => {
   const pathname = new URL(request.url ?? "/", `http://${request.headers.host}`).pathname;
   response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
@@ -28,6 +59,19 @@ const backend = createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   response.setHeader("Content-Type", "application/json; charset=utf-8");
   if (request.method === "OPTIONS") return response.writeHead(204).end();
+
+  // Relay ficticio con el contrato de Apps Script: POST /exec → 302 → GET de la respuesta.
+  if (request.method === "POST" && /^\/macros\/s\/[\w-]+\/exec$/.test(pathname)) {
+    const key = String(relayResponses.size + 1);
+    relayResponses.set(key, await relay(JSON.parse(await readBody(request) || "{}")));
+    return response.writeHead(302, { Location: `/macros/echo?key=${key}` }).end();
+  }
+  if (request.method === "GET" && pathname === "/macros/echo") {
+    const key = new URL(request.url ?? "/", "http://localhost").searchParams.get("key");
+    const envelope = relayResponses.get(key);
+    relayResponses.delete(key);
+    return response.end(JSON.stringify(envelope ?? { ok: false, status: 404, message: "Not found" }));
+  }
   if (request.method === "POST" && pathname === "/hekate-devices") {
     let body = "";
     for await (const chunk of request) body += chunk;

@@ -3,7 +3,9 @@ import { APP_IDS, APP_REGISTRY, type AppId } from "../apps/registry";
 import type { AuthStatus, InternalMessage } from "../shared/internal";
 import { importLearnedConnectors, listLearnedConnectors, removeLearnedConnector, renameLearnedConnector, type LearnedConnector } from "../connectors/learned-store";
 import { redeemCronosCode } from "../cronos/client";
-import { clearCronosSession, getCronosSession, type CronosEnvironment } from "../cronos/session-store";
+import { clearCronosSession, getCronosSession, normalizeRelayUrl, type CronosEnvironment } from "../cronos/session-store";
+
+const RELAY_URL_KEY = "cronos-relay-url";
 
 const appsContainer = document.querySelector<HTMLDivElement>("#apps")!;
 const feedback = document.querySelector<HTMLParagraphElement>("#feedback")!;
@@ -12,6 +14,7 @@ const connectorsContainer = document.querySelector<HTMLDivElement>("#connectors"
 void render();
 void renderConnectors();
 void renderCronosLink();
+void restoreRelayUrl();
 
 document.querySelector("#export-connectors")!.addEventListener("click", () => void exportConnectors());
 document.querySelector<HTMLInputElement>("#import-connectors")!.addEventListener("change", (event) => void importConnectors(event));
@@ -21,7 +24,8 @@ document.querySelector("#unlink-cronos")!.addEventListener("click", () => void u
 async function renderCronosLink(): Promise<void> {
   const session = await getCronosSession();
   const indicator = document.querySelector<HTMLSpanElement>("#cronos-link-status")!;
-  indicator.textContent = session ? `Vigente hasta ${new Date(session.expiresAt).toLocaleDateString("es-MX")}` : "Sin vincular";
+  const via = session?.relayUrl ? " · vía Apps Script" : "";
+  indicator.textContent = session ? `Vigente hasta ${new Date(session.expiresAt).toLocaleDateString("es-MX")}${via}` : "Sin vincular";
   indicator.dataset.state = session ? "success" : "idle";
 }
 
@@ -30,17 +34,26 @@ async function linkCronos(event: SubmitEvent): Promise<void> {
   const form = event.currentTarget as HTMLFormElement;
   const data = new FormData(form);
   try {
+    const relayUrl = data.get("transport") === "apps-script" ? normalizeRelayUrl(String(data.get("relayUrl") ?? "")) : undefined;
     await redeemCronosCode(
       String(data.get("code")),
       String(data.get("name")),
-      String(data.get("environment")) as CronosEnvironment
+      String(data.get("environment")) as CronosEnvironment,
+      relayUrl
     );
+    if (relayUrl) await chrome.storage.local.set({ [RELAY_URL_KEY]: relayUrl });
     feedback.textContent = "Hekate quedó vinculado a Cronos con acceso de solo lectura.";
     form.reset();
+    await restoreRelayUrl();
     await renderCronosLink();
   } catch (error) {
     showError(error);
   }
+}
+
+async function restoreRelayUrl(): Promise<void> {
+  const saved = (await chrome.storage.local.get(RELAY_URL_KEY))[RELAY_URL_KEY];
+  if (typeof saved === "string") document.querySelector<HTMLInputElement>('#cronos-link-form [name="relayUrl"]')!.value = saved;
 }
 
 async function unlinkCronos(): Promise<void> {

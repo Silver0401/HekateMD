@@ -131,6 +131,7 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await options.goto(`chrome-extension://${extensionId}/options/index.html`);
   await options.locator('#cronos-link-form [name="code"]').fill("HEKATE01");
   await options.locator('#cronos-link-form [name="name"]').fill("PC E2E");
+  await options.locator('#cronos-link-form [name="transport"]').selectOption("direct");
   await options.locator('#cronos-link-form [name="environment"]').selectOption("local");
   await options.locator("#cronos-link-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(options.locator("#cronos-link-status")).toContainText("Vigente");
@@ -223,3 +224,28 @@ declare global {
     __printCalled?: boolean;
   }
 }
+
+test("vincula y consulta pacientes a través del relay estilo Apps Script", async () => {
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options/index.html`);
+  await options.locator('#cronos-link-form [name="code"]').fill("HEKATE01");
+  await options.locator('#cronos-link-form [name="name"]').fill("PC Relay");
+  await options.locator('#cronos-link-form [name="transport"]').selectOption("apps-script");
+  await options.locator('#cronos-link-form [name="relayUrl"]').fill("https://evil.example/macros/s/x/exec");
+  await options.locator("#cronos-link-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(options.locator("#feedback")).toContainText("script.google.com");
+
+  await options.locator('#cronos-link-form [name="relayUrl"]').fill("http://localhost:3030/macros/s/MOCK_RELAY/exec");
+  await options.locator("#cronos-link-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(options.locator("#cronos-link-status")).toContainText("vía Apps Script");
+  await expect(options.locator('#cronos-link-form [name="relayUrl"]')).toHaveValue("http://localhost:3030/macros/s/MOCK_RELAY/exec");
+  await options.close();
+
+  const clinic = await context.newPage();
+  await clinic.goto(`chrome-extension://${extensionId}/clinic/index.html`);
+  await expect(clinic.locator("#patients button")).toHaveCount(1);
+  await clinic.locator("#patients button").click();
+  await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
+  await expect(clinic.locator(".prescription-card")).toHaveCount(1);
+  await clinic.close();
+});

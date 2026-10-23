@@ -10,6 +10,8 @@
     "https://cronos-backend-production.up.railway.app/*",
     "https://cronos-backend-development.up.railway.app/*",
     "http://localhost:3030/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*",
     "https://expediente-local.example/*",
     "https://salud.gob.example/*"
   ],
