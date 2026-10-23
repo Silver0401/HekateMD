@@ -12,7 +12,7 @@ Fase 4 completa y con commit. Se agregó el transporte por Google Apps Script: H
 - `npm test`: 9 pruebas unitarias aprobadas (incluye `Code.gs` ejecutado con stubs de Apps Script).
 - `npm run test:e2e`: 5 pruebas E2E aprobadas, incluidas la vinculación directa y la vinculación vía relay ficticio con redirect 302 estilo Apps Script en `:3030`.
 - `npm run build`: correcto; manifest y puntos de entrada presentes en `dist/`.
-- `npm run package`: correcto; `release/hekate-0.1.0.zip` pasa `unzip -t`.
+- `npm run package`: correcto; `release/hekate-0.2.0.zip` pasa `unzip -t`.
 
 ## Siguiente acción
 
