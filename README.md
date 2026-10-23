@@ -114,6 +114,7 @@ Si Cronos indica que HEKATE no está disponible, confirma que usa la ID estable 
 
 1. En **Mi cuenta** de Cronos, genera un código Hekate. Dura pocos minutos y funciona una sola vez.
 2. Abre **Configurar aplicaciones** en Hekate y pega el código en **Vincular pacientes de Cronos**.
+   Conexión recomendada: **Apps Script de Google** con la URL `/exec` del relay (ver `apps-script/SETUP.md`); la PC solo necesita acceso a dominios de Google. **Directo al backend** queda como alternativa.
 3. Nombra la computadora y deja seleccionado **Cronos producción**. `Localhost:3030` es solo para desarrollo.
 4. Desde el popup abre **Pacientes de Cronos**.
 5. Selecciona un paciente para ver su evolución más reciente y recetas. Cada receta se puede imprimir con el diálogo nativo de Chrome.

@@ -1,28 +1,30 @@
 # Estado de HEKATE
 
-**Actualizado:** 2026-10-21
+**Actualizado:** 2026-10-22
 
 ## Estado actual
 
-Fase 4 local completa. HEKATE se vincula mediante un código temporal con el backend de Cronos, lista pacientes recientes, muestra recetas y la última evolución, imprime una receta y reutiliza conectores aprendidos para rellenar un portal. No se publicó, desplegó ni hizo push.
+Fase 4 completa y con commit. Se agregó el transporte por Google Apps Script: HEKATE puede consultar Cronos a través de un relay en `script.google.com` (recomendado) o directo al backend. El relay vive en `apps-script/` con guía `apps-script/SETUP.md`. No se publicó, desplegó ni hizo push.
 
 ## Verificación
 
 - `npm run typecheck`: correcto.
-- `npm test`: 6 pruebas unitarias aprobadas.
-- `npm run test:e2e`: 4 pruebas E2E aprobadas en Chromium persistent context, incluida la vinculación contra backend local ficticio en `:3030`.
+- `npm test`: 9 pruebas unitarias aprobadas (incluye `Code.gs` ejecutado con stubs de Apps Script).
+- `npm run test:e2e`: 5 pruebas E2E aprobadas, incluidas la vinculación directa y la vinculación vía relay ficticio con redirect 302 estilo Apps Script en `:3030`.
 - `npm run build`: correcto; manifest y puntos de entrada presentes en `dist/`.
 - `npm run package`: correcto; `release/hekate-0.1.0.zip` pasa `unzip -t`.
 
 ## Siguiente acción
 
-Desplegar el backend con las rutas Hekate, configurar los TTL en Railway si se cambian los defaults, reconstruir y reinstalar `dist/` en la PC del consultorio. Confirmar primero que esa PC alcanza `https://cronos-backend-production.up.railway.app`.
+1. Desplegar el backend de Cronos con el servicio `hekate` en Railway.
+2. Seguir `apps-script/SETUP.md`: crear el proyecto en script.google.com, fijar `CRONOS_BACKEND_URL`, desplegar como aplicación web y copiar la URL `/exec`.
+3. Reconstruir `dist/`, reinstalar en la PC del consultorio y vincular con "Apps Script de Google".
 
 ## Cómo probar
 
 1. Ejecutar `npm run build` y cargar `/Users/ismaelmc/Documents/hekate/dist` como extensión desempaquetada.
 2. En Mi cuenta de Cronos, generar un código Hekate.
-3. En Opciones de Hekate, pegar el código, nombrar la PC y vincular.
+3. En Opciones de Hekate, elegir la conexión (Apps Script + URL `/exec`, o directo), pegar el código, nombrar la PC y vincular. Para ensayo local del relay usar `http://localhost:3030/macros/s/MOCK/exec` con `npm run portal`.
 4. Abrir **Pacientes de Cronos**, seleccionar paciente, revisar evolución y abrir/imprimir una receta.
 5. Para ensayo ficticio, ejecutar `npm run portal`; sirve portal en `:3000` y backend mock en `:3030`. El código es `HEKATE01` seleccionando Localhost.
 6. Activar **Aprender formulario** sobre `http://localhost:3000/portal/patient`, mapear campos y guardar.

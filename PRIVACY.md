@@ -20,7 +20,7 @@ Los conectores y reportes no contienen los valores enviados al formulario. Los v
 
 ## Uso y transmisión
 
-HEKATE consulta el backend oficial de Cronos cuando el usuario abre su vista clínica para listar sus pacientes, recetas y la nota de evolución más reciente. Usa esos datos únicamente para mostrarlos, imprimir una receta o rellenar el formulario que el usuario tiene abierto. No vende, comparte, analiza ni utiliza los datos con fines publicitarios. No transmite métricas ni telemetría a terceros.
+HEKATE consulta el backend oficial de Cronos, directamente o a través de una aplicación web de Google Apps Script controlada por el titular de Cronos que solo reenvía la solicitud sin almacenarla, cuando el usuario abre su vista clínica para listar sus pacientes, recetas y la nota de evolución más reciente. Usa esos datos únicamente para mostrarlos, imprimir una receta o rellenar el formulario que el usuario tiene abierto. No vende, comparte, analiza ni utiliza los datos con fines publicitarios. No transmite métricas ni telemetría a terceros.
 
 Los datos clínicos consultados permanecen en memoria y en el DOM de la vista clínica; no se escriben en `chrome.storage`, archivos ni registros y se descartan al cerrar la página.
 
@@ -31,7 +31,7 @@ La extensión no incorpora servicios analíticos, publicidad, seguimiento ni có
 - `storage`: conserva tokens y configuración local.
 - `activeTab`: permite actuar temporalmente sobre la pestaña elegida por el usuario.
 - `scripting`: inyecta el código local de llenado en esa pestaña.
-- Permisos de host explícitos: habilitan únicamente el backend oficial de Cronos, su variante local de desarrollo y conectores estáticos declarados.
+- Permisos de host explícitos: habilitan únicamente el backend oficial de Cronos, el relay de Google Apps Script (`script.google.com` y `script.googleusercontent.com`), su variante local de desarrollo y conectores estáticos declarados.
 
 HEKATE no solicita `<all_urls>` ni acceso general al historial de navegación.
 

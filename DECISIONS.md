@@ -1,5 +1,17 @@
 # Decisiones de HEKATE
 
+## 2026-10-22 - Transporte por Google Apps Script (relay)
+
+Decisión del dueño: HEKATE consulta Cronos a través de una aplicación web de Google Apps Script (`apps-script/Code.gs`) que reenvía a las rutas Hekate del backend. Motivo: que cualquier PC del consultorio (Windows, Mac, redes con filtros) funcione hablando solo con dominios de Google, sin depender de que alcance Railway.
+
+- El relay es una lista cerrada: `redeem` → `POST /hekate-devices`, `list` → `GET /hekate-data`, `detail` → `GET /hekate-data/:id` (id validado). No hay paths libres ni proxy abierto; el backend sale de la propiedad `CRONOS_BACKEND_URL` (solo https).
+- Se despliega "Ejecutar como: yo · Acceso: cualquier usuario". La extensión no manda cookies de Google; la autorización sigue siendo el token de dispositivo de Cronos (solo lectura, con vencimiento, revocable). El backend no cambia.
+- Apps Script no permite fijar el status HTTP: responde un sobre `{ok, status, data|message}`. La extensión lo desenvuelve y conserva el borrado de sesión ante 401.
+- La extensión envía `POST` con `text/plain` y sigue el 302 de `script.google.com` a `script.googleusercontent.com`; son los dos únicos hosts nuevos.
+- El modo directo de Fase 4 se conserva como alternativa en Opciones. La URL del relay se guarda en la sesión de dispositivo.
+- Trade-off aceptado: la PHI transita por la cuenta de Google que despliega el script, sin almacenarse (sin Logger, CacheService, Sheets ni Drive). Se recomienda desplegar con una cuenta Workspace de la empresa.
+- Implementado directamente por Central (Claude) por falta de tokens de OpenAI para workers.
+
 ## 2026-10-21 - Cronos directo con token opaco de solo lectura
 
 HEKATE no recibe contraseña ni JWT clínico general. La vinculación canjea un código corto de un solo uso por una credencial revocable con scope fijo, emitida por endpoints exclusivos del backend. El token puede persistir en el almacenamiento local protegido por el perfil de Chrome; la PHI no.

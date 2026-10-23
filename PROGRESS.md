@@ -1,5 +1,21 @@
 # Progreso de HEKATE
 
+## 2026-10-22 - Transporte por Google Apps Script
+
+### Completado
+
+- Commit local de Fase 4 (`7c96da7`), que estaba sin versionar.
+- `apps-script/Code.gs`, `appsscript.json` y `SETUP.md`: relay de lista cerrada hacia `/hekate-devices` y `/hekate-data`, sin almacenamiento ni logs de datos.
+- `src/cronos/client.ts`: transporte relay (sobre `{ok,status,data}`, 302 seguido, `credentials: omit`) junto al modo directo; error tipado `CronosRequestError` conserva el borrado de sesión en 401.
+- Opciones: selector "Apps Script de Google (recomendado) / Directo al backend" y URL validada (`script.google.com/macros/s/…/exec`; `localhost:3030` solo para pruebas).
+- Manifest: hosts `script.google.com` y `script.googleusercontent.com`. Sin `<all_urls>` ni dependencias nuevas.
+- `test-portal/server.mjs`: relay ficticio en `:3030` que imita el 302 de Apps Script.
+- Pruebas: 3 unitarias nuevas (incluye `Code.gs` en `vm` con stubs) y 1 E2E nueva.
+
+### Pendiente del dueño
+
+- Desplegar backend con servicio `hekate` y el Apps Script según `apps-script/SETUP.md`.
+
 ## 2026-10-21 - Fase 4: extensión de Cronos con lectura directa
 
 ### Completado
