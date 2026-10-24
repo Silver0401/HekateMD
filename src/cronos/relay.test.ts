@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { CronosRequestError, unwrapRelayEnvelope } from "./client";
+import { CronosRequestError, describeCronosLinkError, unwrapRelayEnvelope } from "./client";
 import { normalizeRelayUrl } from "./session-store";
 
 const code = readFileSync(new URL("../../apps-script/Code.gs", import.meta.url), "utf8");
@@ -67,4 +67,15 @@ test("la extensión valida la URL del relay y desenvuelve su respuesta", () => {
   assert.throws(() => unwrapRelayEnvelope({ ok: false, status: 401, message: "No" }), (error: unknown) =>
     error instanceof CronosRequestError && error.status === 401 && error.message === "No");
   assert.throws(() => unwrapRelayEnvelope("<html>"), CronosRequestError);
+});
+
+test("la extensión explica si el backend no tiene las rutas de vinculación", () => {
+  const error = describeCronosLinkError(new CronosRequestError("Path not found", 404), "production", false);
+  assert.equal(error.status, 404);
+  assert.match(error.message, /Cronos producción/);
+  assert.match(error.message, /mismo entorno donde generaste el código/);
+
+  const unavailable = describeCronosLinkError(new TypeError("Failed to fetch"), "development", true);
+  assert.equal(unavailable.status, 0);
+  assert.match(unavailable.message, /No se pudo conectar/);
 });

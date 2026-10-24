@@ -63,6 +63,27 @@ export class CronosRequestError extends Error {
   }
 }
 
+export function describeCronosLinkError(
+  error: unknown,
+  environment: CronosEnvironment,
+  viaRelay: boolean
+): CronosRequestError {
+  if (!(error instanceof CronosRequestError)) {
+    return new CronosRequestError("No se pudo conectar con Cronos. Revisa la conexión e inténtalo de nuevo.", 0);
+  }
+
+  const source = viaRelay
+    ? "el backend configurado en Apps Script"
+    : `Cronos ${environment === "production" ? "producción" : environment === "development" ? "desarrollo" : "local"}`;
+  if (error.status === 404) {
+    return new CronosRequestError(
+      `${source} no tiene disponible la vinculación de Hekate (HTTP 404). Usa el mismo entorno donde generaste el código o despliega las rutas de Hekate.`,
+      error.status
+    );
+  }
+  return new CronosRequestError(`Cronos rechazó la vinculación (HTTP ${error.status}): ${error.message}`, error.status);
+}
+
 async function readJson(response: Response): Promise<any> {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new CronosRequestError(body.message ?? "Cronos no respondió correctamente.", response.status);
@@ -99,13 +120,18 @@ export async function redeemCronosCode(
 ): Promise<CronosDeviceSession> {
   const payload = { code: code.trim().toUpperCase(), name: name.trim() };
   const relay = relayUrl ? normalizeRelayUrl(relayUrl) : undefined;
-  const result = relay
-    ? await relayRequest(relay, { action: "redeem", ...payload })
-    : await readJson(await fetch(`${BACKEND_URLS[environment]}/hekate-devices`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "redeem", ...payload })
-    }));
+  let result: any;
+  try {
+    result = relay
+      ? await relayRequest(relay, { action: "redeem", ...payload })
+      : await readJson(await fetch(`${BACKEND_URLS[environment]}/hekate-devices`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "redeem", ...payload })
+      }));
+  } catch (error) {
+    throw describeCronosLinkError(error, environment, Boolean(relay));
+  }
   const session: CronosDeviceSession = { token: result.token, expiresAt: result.expiresAt, deviceId: result.deviceId, environment };
   if (relay) session.relayUrl = relay;
   await saveCronosSession(session);
