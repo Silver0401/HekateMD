@@ -20,3 +20,10 @@ test("escapa valores especiales en id y name", () => {
   assert.equal(selectors[0]?.value, "#\\31 \\3a curp");
   assert.equal(selectors[1]?.value, '[name="patient\\"name"]');
 });
+
+test("usa texto visible antes de la ruta CSS para acciones", () => {
+  assert.deepEqual(selectorCandidates({ text: "Siguiente", css: "main > button" }), [
+    { strategy: "text", value: "Siguiente" },
+    { strategy: "css", value: "main > button" }
+  ]);
+});

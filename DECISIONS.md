@@ -1,5 +1,15 @@
 # Decisiones de HEKATE
 
+## 2026-10-25 - Fase 5: recetas deterministas, sin agente en el navegador
+
+- La reproducción es un script determinista y versionado, no un agente de IA. Motivos: costo predecible, ejecución auditable y menor riesgo de elegir o enviar información incorrecta en un portal clínico.
+- No se usa Playwright ni CDP en producción; Playwright sigue siendo solo una dependencia de desarrollo para E2E. El motor corre enteramente dentro de la extensión MV3 con `activeTab` y `scripting`.
+- No se añadió IA. La interfaz `Transform` permite que en el futuro un backend sugiera transforms o valores a través del relay, pero la receta actual solo ejecuta transforms declarativos locales (`date`, `uppercase`, `sex-map`, `name-part`).
+- Las recetas persisten acciones, selectores, condiciones y referencias a claves, nunca los valores temporales grabados. Los valores fijos son una elección explícita para catálogos constantes. Payload, prompts y snapshots de undo permanecen en memoria.
+- El botón final `submit` se intercepta durante la grabación, se identifica como final y se excluye. El reproductor vuelve a rechazar cualquier submit importado; guardar o enviar siempre queda a cargo del usuario.
+- `MutationObserver` más comprobación de actionability espera DOM, modales, opciones dependientes e iframes same-origin con timeout por paso. Ante fallo no continúa: pausa con Reintentar, Saltar o Abortar.
+- No se agregaron permisos de host ni dependencias runtime. Los iframes cross-origin siguen fuera de alcance hasta conocer su origen y aprobar un permiso mínimo específico.
+
 ## 2026-10-22 - Transporte por Google Apps Script (relay)
 
 Decisión del dueño: HEKATE consulta Cronos a través de una aplicación web de Google Apps Script (`apps-script/Code.gs`) que reenvía a las rutas Hekate del backend. Motivo: que cualquier PC del consultorio (Windows, Mac, redes con filtros) funcione hablando solo con dominios de Google, sin depender de que alcance Railway.

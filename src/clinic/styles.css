@@ -21,7 +21,7 @@
 .clinical-card .section-heading { align-items: flex-start; }
 .clinical-card h3, .prescriptions h3 { margin: .25rem 0 0; }
 .note-text { margin: 1.25rem 0 0; color: var(--ink); white-space: pre-wrap; }
-.fill-controls { display: flex; gap: .5rem; align-items: flex-end; }
+.fill-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
 .fill-controls select { min-height: 2.5rem; padding: .45rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--bg); }
 .fill-controls .primary { width: auto; white-space: nowrap; }
 .no-connectors { max-width: 14rem; color: var(--muted); font-size: .75rem; text-align: right; }

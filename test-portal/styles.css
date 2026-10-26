@@ -22,4 +22,7 @@ iframe { width: 100%; min-height: 9rem; margin-top: 1.25rem; border: 1px solid #
 pre { overflow: auto; padding: 1rem; background: #f4f6f1; }
 .frame { padding: 1rem; background: #f7f8f5; }
 .frame .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#workflow-root { display: grid; gap: 1rem; }
+#workflow-screen-1, #workflow-screen-2 { display: grid; gap: 1rem; }
+#workflow-modal { margin-top: 1rem; padding: 1rem; border: 2px solid #75824b; border-radius: .6rem; background: #f7f8f5; }
 @media (max-width: 42rem) { header, .actions { align-items: stretch; flex-direction: column; } .grid, .frame .grid { grid-template-columns: 1fr; } }

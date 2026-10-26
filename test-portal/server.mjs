@@ -105,7 +105,7 @@ const backend = createServer(async (request, response) => {
 
 createServer(async (request, response) => {
   const pathname = new URL(request.url ?? "/", `http://${request.headers.host}`).pathname;
-  const relative = pathname === "/iframe.html" || pathname === "/app.js" || pathname === "/styles.css"
+  const relative = pathname === "/iframe.html" || pathname === "/workflow-iframe.html" || pathname === "/app.js" || pathname === "/styles.css"
     ? pathname.slice(1)
     : pathname === "/emitter"
       ? "emitter.html"

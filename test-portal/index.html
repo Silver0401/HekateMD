@@ -12,6 +12,7 @@
       <nav aria-label="Secciones">
         <button type="button" data-route="/portal/patient">Paciente</button>
         <button type="button" data-route="/portal/encounter">Consulta</button>
+        <button type="button" data-route="/portal/workflow">Flujo complejo</button>
       </nav>
     </header>
     <main>
@@ -52,6 +53,10 @@
           </label>
           <label>Motivo de consulta <textarea id="reason" name="reason" rows="4"></textarea></label>
           <label>Notas <textarea id="notes" name="notes" rows="4"></textarea></label>
+        </section>
+        <section data-page="workflow" hidden>
+          <h1>Alta en dos pantallas</h1>
+          <div id="workflow-root"></div>
         </section>
         <div class="actions">
           <button id="save" type="submit">Guardar expediente</button>

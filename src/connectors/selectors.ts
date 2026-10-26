@@ -1,4 +1,4 @@
-export type SelectorStrategy = "id" | "name" | "aria-label" | "label" | "css";
+export type SelectorStrategy = "id" | "name" | "aria-label" | "label" | "text" | "css";
 
 export interface SelectorRef {
   strategy: SelectorStrategy;
@@ -10,6 +10,7 @@ export interface SelectorMetadata {
   name?: string | undefined;
   ariaLabel?: string | undefined;
   label?: string | undefined;
+  text?: string | undefined;
   css?: string | undefined;
 }
 
@@ -22,6 +23,7 @@ export function selectorCandidates(metadata: SelectorMetadata): SelectorRef[] {
   if (metadata.name) candidates.push({ strategy: "name", value: `[name="${escapeAttribute(metadata.name)}"]` });
   if (metadata.ariaLabel) candidates.push({ strategy: "aria-label", value: metadata.ariaLabel.trim() });
   if (metadata.label) candidates.push({ strategy: "label", value: metadata.label.trim() });
+  if (metadata.text) candidates.push({ strategy: "text", value: metadata.text.trim() });
   if (metadata.css) candidates.push({ strategy: "css", value: metadata.css });
   return candidates.filter((candidate, index) => candidate.value && candidates.findIndex((item) => item.strategy === candidate.strategy && item.value === candidate.value) === index);
 }
@@ -32,6 +34,17 @@ export function selectorsForElement(element: HTMLInputElement | HTMLSelectElemen
     name: element.getAttribute("name") ?? undefined,
     ariaLabel: element.getAttribute("aria-label") ?? undefined,
     label: element.labels?.[0]?.textContent?.trim() || undefined,
+    css: stableCssSelector(element)
+  });
+}
+
+export function selectorsForTarget(element: HTMLElement): SelectorRef[] {
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName)) return selectorsForElement(element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement);
+  return selectorCandidates({
+    id: element.id,
+    name: element.getAttribute("name") ?? undefined,
+    ariaLabel: element.getAttribute("aria-label") ?? undefined,
+    text: visibleText(element),
     css: stableCssSelector(element)
   });
 }
@@ -77,6 +90,29 @@ export function resolveFrame(selectors: SelectorRef[], root: Document = document
   return null;
 }
 
+export function resolveTarget(selectors: SelectorRef[], root: Document = document): HTMLElement | null {
+  for (const selector of selectors) {
+    if (selector.strategy === "label") {
+      const field = fieldByLabel(selector.value, root);
+      if (field) return field;
+      continue;
+    }
+    if (selector.strategy === "text") {
+      const target = Array.from(root.querySelectorAll<HTMLElement>("button, a, [role=button], [role=tab]")).find((item) => visibleText(item) === selector.value);
+      if (target) return target;
+      continue;
+    }
+    const css = selector.strategy === "aria-label" ? `[aria-label="${escapeAttribute(selector.value)}"]` : selector.value;
+    try {
+      const target = root.querySelector(css);
+      if (target && "style" in target) return target as HTMLElement;
+    } catch {
+      // Try the next selector.
+    }
+  }
+  return null;
+}
+
 export function selectorsForFrame(frame: HTMLIFrameElement): SelectorRef[] {
   return selectorCandidates({
     id: frame.id,
@@ -109,4 +145,8 @@ function fieldByLabel(text: string, root: Document): HTMLInputElement | HTMLSele
 
 function isFormField(value: Element | null): value is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement {
   return value !== null && ["INPUT", "SELECT", "TEXTAREA"].includes(value.tagName);
+}
+
+export function visibleText(element: Element): string {
+  return (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ").slice(0, 160);
 }

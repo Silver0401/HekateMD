@@ -1,6 +1,7 @@
 import "../ui.css";
 import type { AuthStatus, InternalMessage, LastFillResult } from "../shared/internal";
 import type { RouterResponse } from "../shared/protocol";
+import { listRecipes } from "../recipes/store";
 
 const indicator = document.querySelector<HTMLSpanElement>("#status-indicator")!;
 const message = document.querySelector<HTMLParagraphElement>("#status-message")!;
@@ -11,8 +12,12 @@ const report = document.querySelector<HTMLElement>("#fill-report")!;
 const results = document.querySelector<HTMLUListElement>("#field-results")!;
 const undoButton = document.querySelector<HTMLButtonElement>("#undo-fill")!;
 const clinicButton = document.querySelector<HTMLButtonElement>("#open-clinic")!;
+const recordButton = document.querySelector<HTMLButtonElement>("#record-recipe")!;
+const replayButton = document.querySelector<HTMLButtonElement>("#replay-recipe")!;
+const recipeSelect = document.querySelector<HTMLSelectElement>("#recipe-select")!;
 
 void refreshStatus();
+void renderRecipes();
 
 demoButton.addEventListener("click", async () => {
   setBusy(true);
@@ -44,6 +49,25 @@ learnButton.addEventListener("click", async () => {
   } catch (error) {
     setState("Atención", error instanceof Error ? error.message : "No fue posible activar el modo aprender.", "error");
   }
+  setBusy(false);
+});
+
+recordButton.addEventListener("click", async () => {
+  setBusy(true);
+  try {
+    const response = await sendToActive<{ ok: boolean; message: string }>({ type: "recipe:record" }, "Abre primero el portal que quieres grabar.");
+    if (!response.ok) throw new Error(response.message);
+    setState("Grabando", "Completa el recorrido con datos ficticios y termina desde el panel de HEKATE.", "success");
+  } catch (error) {
+    setState("Atención", error instanceof Error ? error.message : "No fue posible grabar.", "error");
+  }
+  setBusy(false);
+});
+
+replayButton.addEventListener("click", async () => {
+  setBusy(true);
+  const response = await send({ type: "recipe:replay", recipeId: recipeSelect.value, payload: {} }) as { ok: boolean; message?: string; data?: { fieldsFilled: number } };
+  setState(response.ok ? "Reproducido" : "Atención", response.ok ? `${response.data?.fieldsFilled ?? 0} campos preparados. Revisa el portal antes de guardar.` : response.message ?? "No fue posible reproducir.", response.ok ? "success" : "error");
   setBusy(false);
 });
 
@@ -117,7 +141,31 @@ function setBusy(busy: boolean): void {
   diagnosticButton.disabled = busy;
   clinicButton.disabled = busy;
   undoButton.disabled = busy;
+  recordButton.disabled = busy;
+  replayButton.disabled = busy || !recipeSelect.value;
   demoButton.textContent = busy ? "Ejecutando..." : "Abrir y rellenar demo";
+}
+
+async function renderRecipes(): Promise<void> {
+  const recipes = await listRecipes();
+  recipeSelect.replaceChildren(...(recipes.length ? recipes.map((recipe) => {
+    const option = document.createElement("option");
+    option.value = recipe.id;
+    option.textContent = `${new URL(recipe.portal.origin).host} · ${recipe.name}`;
+    return option;
+  }) : [new Option("Sin recetas guardadas", "")]));
+  replayButton.disabled = !recipeSelect.value;
+}
+
+async function sendToActive<T>(payload: unknown, missingMessage: string): Promise<T> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error(missingMessage);
+  try {
+    return await chrome.tabs.sendMessage(tab.id, payload) as T;
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/index.js"] });
+    return await chrome.tabs.sendMessage(tab.id, payload) as T;
+  }
 }
 
 function downloadDiagnostic(structure: unknown): void {

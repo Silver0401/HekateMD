@@ -1,0 +1,85 @@
+import { isLearnableFieldKey } from "../connectors/field-keys";
+import type { SelectorRef } from "../connectors/selectors";
+import { RECIPE_VERSION, type Recipe, type StepCondition, type Transform, type TransformSpec } from "./types";
+
+export const defaultTransform: Transform = {
+  apply(value, spec) {
+    if (spec.type === "uppercase") return String(value).toLocaleUpperCase("es-MX");
+    if (spec.type === "sex-map") {
+      const normalized = String(value).trim().toLocaleLowerCase("es-MX");
+      if (["f", "female", "femenino", "mujer"].includes(normalized)) return spec.female;
+      if (["m", "male", "masculino", "hombre"].includes(normalized)) return spec.male;
+      return spec.other;
+    }
+    if (spec.type === "name-part") {
+      const parts = String(value).trim().split(/\s+/);
+      return spec.part === "first" ? (parts[0] ?? "") : parts.slice(1).join(" ");
+    }
+    const date = parseDate(value);
+    if (!date) return "";
+    const yyyy = String(date.getUTCFullYear());
+    const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(date.getUTCDate()).padStart(2, "0");
+    return spec.format === "YYYY-MM-DD" ? `${yyyy}-${mm}-${dd}` : `${dd}/${mm}/${yyyy}`;
+  }
+};
+
+export function applyTransforms(value: unknown, specs: TransformSpec[] = [], transform: Transform = defaultTransform): unknown {
+  return specs.reduce((current, spec) => transform.apply(current, spec), value);
+}
+
+export function conditionMatches(condition: StepCondition | undefined, payload: Record<string, unknown>): boolean {
+  if (!condition) return true;
+  const current = payload[condition.key];
+  if (condition.operator === "exists") return current !== undefined && current !== null && current !== "";
+  const equal = String(current ?? "") === String(condition.value ?? "");
+  return condition.operator === "equals" ? equal : !equal;
+}
+
+export function isRecipe(value: unknown): value is Recipe {
+  if (!record(value) || value.version !== RECIPE_VERSION || typeof value.id !== "string" || typeof value.name !== "string") return false;
+  if (!record(value.portal) || typeof value.portal.origin !== "string" || typeof value.portal.path !== "string") return false;
+  if (!Number.isFinite(value.timeoutMs) || Number(value.timeoutMs) < 100 || Number(value.timeoutMs) > 60_000) return false;
+  if (typeof value.isDefault !== "boolean" || typeof value.createdAt !== "number" || typeof value.updatedAt !== "number") return false;
+  return Array.isArray(value.steps) && value.steps.length > 0 && value.steps.every(isStep);
+}
+
+function isStep(value: unknown): boolean {
+  if (!record(value) || typeof value.id !== "string" || !["click", "set"].includes(String(value.action)) || typeof value.label !== "string") return false;
+  if (!selectors(value.selectors) || (value.frameSelectors !== undefined && !selectors(value.frameSelectors))) return false;
+  if (!record(value.page) || typeof value.page.origin !== "string" || typeof value.page.path !== "string") return false;
+  if (value.action === "click") return value.source === undefined;
+  if (!record(value.source) || !["patient", "fixed", "prompt"].includes(String(value.source.type))) return false;
+  if (value.source.type === "patient" && !isLearnableFieldKey(value.source.key)) return false;
+  if (value.source.type === "fixed" && !["string", "boolean"].includes(typeof value.source.value)) return false;
+  if (value.transforms !== undefined && (!Array.isArray(value.transforms) || !value.transforms.every(isTransform))) return false;
+  return value.condition === undefined || isCondition(value.condition);
+}
+
+function isTransform(value: unknown): boolean {
+  if (!record(value) || !["date", "uppercase", "sex-map", "name-part"].includes(String(value.type))) return false;
+  if (value.type === "date") return ["YYYY-MM-DD", "DD/MM/YYYY"].includes(String(value.format));
+  if (value.type === "name-part") return ["first", "rest"].includes(String(value.part));
+  if (value.type === "sex-map") return [value.female, value.male, value.other].every((item) => typeof item === "string");
+  return true;
+}
+
+function isCondition(value: unknown): boolean {
+  return record(value) && isLearnableFieldKey(value.key) && ["equals", "not-equals", "exists"].includes(String(value.operator));
+}
+
+function selectors(value: unknown): value is SelectorRef[] {
+  return Array.isArray(value) && value.length > 0 && value.every((item) => record(item) && ["id", "name", "aria-label", "label", "text", "css"].includes(String(item.strategy)) && typeof item.value === "string" && item.value.length > 0);
+}
+
+function parseDate(value: unknown): Date | null {
+  const text = String(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (!match) return null;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function record(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

@@ -126,6 +126,57 @@ test("captura un diagnóstico sin valores del formulario", async () => {
   expect(JSON.stringify(response.structure)).not.toContain("5550001122");
 });
 
+test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe sin enviar", async () => {
+  await portal.goto("http://localhost:3000/portal/workflow");
+  await startRecording(portal);
+  await portal.locator("#workflow-name").fill("Paciente Temporal E2E");
+  await portal.locator("#workflow-next").click();
+  await portal.locator("#workflow-region").selectOption("norte");
+  await expect(portal.locator('#workflow-facility option[value="clinica-b"]')).toBeAttached();
+  await portal.locator("#workflow-facility").selectOption("clinica-b");
+  await portal.locator("#workflow-open-modal").click();
+  await expect(portal.locator("#workflow-modal")).toBeVisible();
+  await portal.locator("#workflow-reference").fill("CATALOGO-7");
+  await portal.frameLocator('iframe[title="Detalle adicional del flujo"]').locator("#workflow-frame-note").fill("5551112233");
+  await portal.locator("#workflow-save").click();
+  expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
+  await portal.locator("#hekate-record-stop").click();
+
+  await assignSlot(portal, "Nombre completo", "patient", "nombreCompleto");
+  await assignSlot(portal, "Estado", "fixed");
+  await assignSlot(portal, "Unidad", "fixed");
+  await assignSlot(portal, "Referencia fija", "fixed");
+  await assignSlot(portal, "Nota del iframe", "patient", "telefono");
+  await portal.locator("#hekate-recipe-name").fill("Primera vez E2E");
+  await portal.locator("#hekate-recipe-save").click();
+  await expect(portal.locator("#hekate-recorder")).toHaveCount(0);
+
+  const stored = await worker.evaluate(async () => JSON.stringify((await chrome.storage.local.get("recipes")).recipes));
+  expect(stored).not.toContain("Paciente Temporal E2E");
+  expect(stored).not.toContain("5551112233");
+  expect(stored).toContain("CATALOGO-7");
+
+  await portal.reload();
+  const tabId = await tabIdFor(portal.url());
+  const resultPromise = worker.evaluate(async ({ tabId }) => {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] });
+    const recipe = ((await chrome.storage.local.get("recipes")).recipes as Array<{ name: string }>).find((item) => item.name === "Primera vez E2E");
+    return chrome.tabs.sendMessage(tabId, { type: "recipe:replay", recipe, payload: { nombreCompleto: "Ada Ficticia", telefono: "5550001122" } });
+  }, { tabId });
+
+  await expect(portal.locator("#workflow-screen-2")).toBeVisible();
+  await expect(portal.locator("#workflow-region")).toHaveValue("norte");
+  await expect(portal.locator("#workflow-facility")).toHaveValue("clinica-b");
+  await expect(portal.locator("#workflow-modal")).toBeVisible();
+  await expect(portal.locator("#workflow-reference")).toHaveValue("CATALOGO-7");
+  await expect(portal.frameLocator('iframe[title="Detalle adicional del flujo"]').locator("#workflow-frame-note")).toHaveValue("5550001122");
+  const result = await resultPromise;
+  expect(result.ok).toBe(true);
+  expect(result.fieldsFilled).toBe(5);
+  expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
+  await expect(portal.locator("#hekate-replay-review")).toBeVisible();
+});
+
 test("vincula, lista, imprime y rellena desde el backend Cronos local", async () => {
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options/index.html`);
@@ -176,6 +227,20 @@ async function startLearning(page: Page): Promise<void> {
   const response = await worker.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: "learner:start" }), tabId);
   expect(response.ok).toBe(true);
   await expect(page.locator("#hekate-name")).toBeVisible();
+}
+
+async function startRecording(page: Page): Promise<void> {
+  const tabId = await tabIdFor(page.url());
+  await worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] }), tabId);
+  const response = await worker.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: "recipe:record" }), tabId);
+  expect(response.ok).toBe(true);
+  await expect(page.locator("#hekate-recorder")).toBeVisible();
+}
+
+async function assignSlot(page: Page, label: string, source: "patient" | "fixed" | "prompt", key?: string): Promise<void> {
+  const row = page.locator("#hekate-slots article").filter({ has: page.locator("strong", { hasText: label }) });
+  await row.locator("[data-source]").selectOption(source);
+  if (key) await row.locator("[data-key]").selectOption(key);
 }
 
 async function mapField(page: Page, key: string, selector: string): Promise<void> {

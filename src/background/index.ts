@@ -5,6 +5,8 @@ import { connectorMatchesUrl, getLearnedConnector, listLearnedConnectors, toPubl
 import type { InternalMessage } from "../shared/internal";
 import type { LastFillResult } from "../shared/internal";
 import type { FieldFillResult } from "../connectors/types";
+import { defaultRecipeForUrl, getRecipe, recipeMatchesUrl } from "../recipes/store";
+import type { Recipe } from "../recipes/types";
 import {
   PROTOCOL_VERSION,
   parseRouterRequest,
@@ -26,6 +28,7 @@ const DEMO_PAYLOAD = {
 };
 
 const LAST_FILL_KEY = "last-fill-result";
+let armedPayload: Record<string, unknown> | null = null;
 
 chrome.runtime.onMessageExternal.addListener((message: unknown, sender, sendResponse) => {
   void handleExternal(message, sender).then(sendResponse);
@@ -36,6 +39,11 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   if (sender.id !== chrome.runtime.id) return false;
   void handleInternal(message).then(sendResponse);
   return true;
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "replay-default-recipe" || tab.id === undefined || !tab.url) return;
+  void replayDefault(tab).catch(() => undefined);
 });
 
 async function handleExternal(message: unknown, sender: chrome.runtime.MessageSender): Promise<RouterResponse> {
@@ -83,10 +91,51 @@ async function handleInternal(message: unknown): Promise<unknown> {
         return runDemo();
       case "fill:undo":
         return undoLastFill();
+      case "recipe:replay":
+        if (Object.keys(message.payload).length) armedPayload = message.payload;
+        return dispatchRecipe(message.recipeId, message.payload);
+      case "recipe:arm":
+        armedPayload = message.payload;
+        return { ok: true };
+      case "recipe:clear-payload":
+        armedPayload = null;
+        return { ok: true };
     }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "La operación interna falló." };
   }
+}
+
+async function replayDefault(tab: chrome.tabs.Tab): Promise<void> {
+  const recipe = await defaultRecipeForUrl(new URL(tab.url!));
+  if (!recipe || tab.id === undefined) return;
+  await dispatchRecipe(recipe.id, armedPayload ?? {}, tab.id);
+}
+
+async function dispatchRecipe(recipeId: string, payload: Record<string, unknown>, preferredTabId?: number): Promise<unknown> {
+  const recipe = await getRecipe(recipeId);
+  if (!recipe) return { ok: false, message: "No se encontró la receta." };
+  const tab = preferredTabId === undefined ? await findRecipeTab(recipe) : await chrome.tabs.get(preferredTabId);
+  if (!tab?.id || !tab.url || !recipeMatchesUrl(recipe, new URL(tab.url))) return { ok: false, message: "Abre la ruta de la receta y activa HEKATE en esa pestaña." };
+  const contentMessage = { type: "recipe:replay", recipe, payload };
+  let result: { ok: boolean; fieldsFilled?: number; fields?: FieldFillResult[]; transactionId?: string; message?: string };
+  try {
+    result = await chrome.tabs.sendMessage(tab.id, contentMessage);
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/index.js"] });
+    result = await chrome.tabs.sendMessage(tab.id, contentMessage);
+  }
+  if (!result.ok || result.fieldsFilled === undefined || !result.fields) return { ok: false, message: result.message ?? "No fue posible reproducir la receta." };
+  const lastFill: LastFillResult = { tabId: tab.id, target: recipe.id, transactionId: result.transactionId ?? null, fields: result.fields };
+  await chrome.storage.session.set({ [LAST_FILL_KEY]: lastFill });
+  return { ok: true, data: { fieldsFilled: result.fieldsFilled, fields: result.fields } };
+}
+
+async function findRecipeTab(recipe: Recipe): Promise<chrome.tabs.Tab | null> {
+  const tabs = await chrome.tabs.query({});
+  return tabs.find((tab) => {
+    try { return Boolean(tab.url && recipeMatchesUrl(recipe, new URL(tab.url))); } catch { return false; }
+  }) ?? null;
 }
 
 async function runDemo(): Promise<RouterResponse> {
@@ -198,6 +247,9 @@ function isInternalMessage(value: unknown): value is InternalMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const message = value as Record<string, unknown>;
   if (message.type === "router:status" || message.type === "auth:list" || message.type === "demo:run" || message.type === "fill:undo") return true;
+  if (message.type === "recipe:replay") return typeof message.recipeId === "string" && typeof message.payload === "object" && message.payload !== null;
+  if (message.type === "recipe:arm") return typeof message.payload === "object" && message.payload !== null;
+  if (message.type === "recipe:clear-payload") return true;
   if (message.type === "router:dispatch") return typeof message.request === "object" && message.request !== null;
   if (message.type === "auth:remove") return isAppId(message.app);
   return (

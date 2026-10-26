@@ -90,7 +90,7 @@ function isLearnedConnector(value: unknown): value is LearnedConnector {
 }
 
 function isSelectorList(value: unknown): value is SelectorRef[] {
-  return Array.isArray(value) && value.length > 0 && value.every((selector) => isRecord(selector) && ["id", "name", "aria-label", "label", "css"].includes(String(selector.strategy)) && typeof selector.value === "string");
+  return Array.isArray(value) && value.length > 0 && value.every((selector) => isRecord(selector) && ["id", "name", "aria-label", "label", "text", "css"].includes(String(selector.strategy)) && typeof selector.value === "string");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

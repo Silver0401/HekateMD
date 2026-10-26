@@ -2,6 +2,8 @@ import "../ui.css";
 import "./styles.css";
 import { getCronosPatient, listCronosPatients, type HekatePatientDetail, type HekatePatientSummary } from "../cronos/client";
 import { listLearnedConnectors, toPublicConnector, type PublicLearnedConnector } from "../connectors/learned-store";
+import { listRecipes } from "../recipes/store";
+import type { Recipe } from "../recipes/types";
 
 const patientsElement = document.querySelector<HTMLUListElement>("#patients")!;
 const detailElement = document.querySelector<HTMLElement>("#detail")!;
@@ -58,6 +60,8 @@ async function loadDetail(id: string, button: HTMLButtonElement): Promise<void> 
 
 async function renderDetail(value: HekatePatientDetail): Promise<void> {
   const connectors = (await listLearnedConnectors()).map(toPublicConnector);
+  const recipes = await listRecipes();
+  await chrome.runtime.sendMessage({ type: "recipe:arm", payload: patientPayload(value) });
   const diagnoses = value.latestNote?.diagnoses.map((diagnosis) =>
     diagnosis.cie ? `${diagnosis.name} (${diagnosis.cie})` : diagnosis.name
   ).join(", ") ?? "Sin diagnósticos en la última nota";
@@ -67,7 +71,7 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
       <div><span>${escapeHtml(value.patient.birthDate || "Sin fecha")}</span><span>${escapeHtml(value.patient.sex || "Sin sexo")}</span></div>
     </header>
     <section class="clinical-card">
-      <div class="section-heading"><div><p>Última evolución</p><h3>${escapeHtml(diagnoses)}</h3></div>${fillControls(connectors)}</div>
+      <div class="section-heading"><div><p>Última evolución</p><h3>${escapeHtml(diagnoses)}</h3></div>${fillControls(connectors, recipes)}</div>
       <p class="note-text">${escapeHtml(value.latestNote?.text || "No hay nota de evolución disponible.")}</p>
       <p id="fill-feedback" class="feedback" role="status" aria-live="polite"></p>
     </section>
@@ -79,6 +83,8 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
   const select = detailElement.querySelector<HTMLSelectElement>("#connector-select");
   const fillButton = detailElement.querySelector<HTMLButtonElement>("#fill-form");
   fillButton?.addEventListener("click", () => void fillPortal(select?.value ?? ""));
+  const recipeSelect = detailElement.querySelector<HTMLSelectElement>("#recipe-select");
+  detailElement.querySelector<HTMLButtonElement>("#replay-recipe")?.addEventListener("click", () => void replayPortal(recipeSelect?.value ?? ""));
   const list = detailElement.querySelector<HTMLDivElement>("#prescription-list")!;
   if (!value.prescriptions.length) {
     list.innerHTML = '<p class="empty-state">No hay recetas registradas.</p>';
@@ -95,9 +101,9 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
   }));
 }
 
-function fillControls(connectors: PublicLearnedConnector[]): string {
-  if (!connectors.length) return '<span class="no-connectors">Aprende un formulario desde el popup</span>';
-  return `<div class="fill-controls"><label>Destino<select id="connector-select">${connectors.map((connector) => `<option value="${escapeHtml(connector.id)}">${escapeHtml(connector.name)} · ${escapeHtml(connector.host)}</option>`).join("")}</select></label><button id="fill-form" class="primary" type="button">Rellenar formulario</button></div>`;
+function fillControls(connectors: PublicLearnedConnector[], recipes: Recipe[]): string {
+  if (!connectors.length && !recipes.length) return '<span class="no-connectors">Aprende o graba un formulario desde el popup</span>';
+  return `<div class="fill-controls">${connectors.length ? `<label>Formulario<select id="connector-select">${connectors.map((connector) => `<option value="${escapeHtml(connector.id)}">${escapeHtml(connector.name)} · ${escapeHtml(connector.host)}</option>`).join("")}</select></label><button id="fill-form" class="primary" type="button">Rellenar</button>` : ""}${recipes.length ? `<label>Portal y escenario<select id="recipe-select">${recipes.map((recipe) => `<option value="${escapeHtml(recipe.id)}">${escapeHtml(new URL(recipe.portal.origin).host)} · ${escapeHtml(recipe.name)}</option>`).join("")}</select></label><button id="replay-recipe" class="primary" type="button">Reproducir</button>` : ""}</div>`;
 }
 
 async function fillPortal(target: string): Promise<void> {
@@ -110,22 +116,36 @@ async function fillPortal(target: string): Promise<void> {
       app: "cronos",
       action: "fill",
       target,
-      payload: {
-        nombre: detail.patient.names,
-        apellidos: [detail.patient.middleName, detail.patient.lastName].filter(Boolean).join(" "),
-        nombreCompleto: detail.patient.fullName,
-        fechaNacimiento: detail.patient.birthDate,
-        sexo: detail.patient.sex,
-        curp: detail.patient.curp ?? "",
-        telefono: detail.patient.phone ?? "",
-        diagnostico: detail.latestNote?.diagnoses.map((item) => item.name).join(", ") ?? "",
-        notas: detail.latestNote?.text ?? ""
-      }
+      payload: patientPayload(detail)
     }
   });
   feedback.textContent = response.ok
     ? `${response.data.fieldsFilled} campos rellenados. Revisa el portal antes de guardar.`
     : response.error?.message ?? "No fue posible rellenar el portal.";
+}
+
+async function replayPortal(recipeId: string): Promise<void> {
+  if (!detail || !recipeId) return;
+  const feedback = detailElement.querySelector<HTMLParagraphElement>("#fill-feedback")!;
+  feedback.textContent = "Reproduciendo recorrido…";
+  const response = await chrome.runtime.sendMessage({ type: "recipe:replay", recipeId, payload: patientPayload(detail) });
+  feedback.textContent = response.ok
+    ? `${response.data.fieldsFilled} campos preparados. Revisa el overlay y guarda manualmente en el portal.`
+    : response.message ?? "No fue posible reproducir la receta.";
+}
+
+function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
+  return {
+    nombre: value.patient.names,
+    apellidos: [value.patient.middleName, value.patient.lastName].filter(Boolean).join(" "),
+    nombreCompleto: value.patient.fullName,
+    fechaNacimiento: value.patient.birthDate,
+    sexo: value.patient.sex,
+    curp: value.patient.curp ?? "",
+    telefono: value.patient.phone ?? "",
+    diagnostico: value.latestNote?.diagnoses.map((item) => item.name).join(", ") ?? "",
+    notas: value.latestNote?.text ?? ""
+  };
 }
 
 function printPrescription(value: HekatePatientDetail, prescriptionId: string): void {
@@ -153,6 +173,7 @@ function clearDetail(): void {
 }
 
 function clearClinicalMemory(): void {
+  void chrome.runtime.sendMessage({ type: "recipe:clear-payload" });
   patients = [];
   detail = null;
   patientsElement.replaceChildren();

@@ -4,20 +4,26 @@ import type { AuthStatus, InternalMessage } from "../shared/internal";
 import { importLearnedConnectors, listLearnedConnectors, removeLearnedConnector, renameLearnedConnector, type LearnedConnector } from "../connectors/learned-store";
 import { redeemCronosCode } from "../cronos/client";
 import { clearCronosSession, getCronosSession, normalizeRelayUrl, type CronosEnvironment } from "../cronos/session-store";
+import { importRecipes, listRecipes, removeRecipe } from "../recipes/store";
+import type { Recipe } from "../recipes/types";
 
 const RELAY_URL_KEY = "cronos-relay-url";
 
 const appsContainer = document.querySelector<HTMLDivElement>("#apps")!;
 const feedback = document.querySelector<HTMLParagraphElement>("#feedback")!;
 const connectorsContainer = document.querySelector<HTMLDivElement>("#connectors")!;
+const recipesContainer = document.querySelector<HTMLDivElement>("#recipes")!;
 
 void render();
 void renderConnectors();
 void renderCronosLink();
 void restoreRelayUrl();
+void renderRecipes();
 
 document.querySelector("#export-connectors")!.addEventListener("click", () => void exportConnectors());
 document.querySelector<HTMLInputElement>("#import-connectors")!.addEventListener("change", (event) => void importConnectors(event));
+document.querySelector("#export-recipes")!.addEventListener("click", () => void exportRecipes());
+document.querySelector<HTMLInputElement>("#import-recipes")!.addEventListener("change", (event) => void importRecipeFile(event));
 document.querySelector<HTMLFormElement>("#cronos-link-form")!.addEventListener("submit", (event) => void linkCronos(event));
 document.querySelector("#unlink-cronos")!.addEventListener("click", () => void unlinkCronos());
 
@@ -171,6 +177,61 @@ async function importConnectors(event: Event): Promise<void> {
   } finally {
     input.value = "";
   }
+}
+
+async function renderRecipes(): Promise<void> {
+  const recipes = await listRecipes();
+  if (!recipes.length) {
+    recipesContainer.innerHTML = '<p class="empty-state">Todavía no hay recetas grabadas.</p>';
+    return;
+  }
+  recipesContainer.replaceChildren(...recipes.map(recipeRow));
+}
+
+function recipeRow(recipe: Recipe): HTMLElement {
+  const row = document.createElement("article");
+  row.className = "connector-row";
+  const info = document.createElement("div");
+  const title = document.createElement("h3");
+  const location = document.createElement("p");
+  title.textContent = `${recipe.name}${recipe.isDefault ? " · predeterminada" : ""}`;
+  location.textContent = `${recipe.portal.origin}${recipe.portal.path} · v${recipe.version} · ${recipe.steps.length} pasos`;
+  info.append(title, location);
+  row.append(info, connectorButton("Borrar", async () => {
+    if (!confirm(`¿Borrar la receta ${recipe.name}?`)) return;
+    await removeRecipe(recipe.id);
+    feedback.textContent = "Receta eliminada.";
+    await renderRecipes();
+  }));
+  return row;
+}
+
+async function exportRecipes(): Promise<void> {
+  downloadJson(await listRecipes(), "hekate-recetas.json");
+}
+
+async function importRecipeFile(event: Event): Promise<void> {
+  const input = event.currentTarget as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const count = await importRecipes(JSON.parse(await file.text()));
+    feedback.textContent = `${count} recetas importadas.`;
+    await renderRecipes();
+  } catch (error) {
+    showError(error);
+  } finally {
+    input.value = "";
+  }
+}
+
+function downloadJson(value: unknown, name: string): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function showError(error: unknown): void {

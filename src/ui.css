@@ -49,6 +49,7 @@ p { color: var(--muted); line-height: 1.5; }
 .primary:hover { border-color: var(--primary-hover); background: var(--primary-hover); }
 .secondary { margin-top: .55rem; border: 1px solid var(--line); color: var(--ink); background: var(--bg); }
 .secondary:hover { background: var(--surface); }
+.popup-select { margin-top: .75rem; }
 
 .options { min-width: 20rem; background: var(--surface); }
 .options main { width: min(48rem, calc(100% - 2rem)); margin: 0 auto; padding: 2.5rem 0 4rem; }

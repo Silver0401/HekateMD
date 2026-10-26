@@ -48,6 +48,17 @@
         <div id="connectors" class="connector-list"></div>
       </section>
 
+      <section class="connector-settings" aria-labelledby="recipes-title">
+        <div class="section-heading">
+          <div><h2 id="recipes-title">Recetas grabadas</h2><p>Escenarios versionados por portal y ruta, sin datos del paciente.</p></div>
+          <div class="connector-tools">
+            <button id="export-recipes" class="secondary" type="button">Exportar JSON</button>
+            <label class="file-button">Importar JSON<input id="import-recipes" type="file" accept="application/json,.json" /></label>
+          </div>
+        </div>
+        <div id="recipes" class="connector-list"></div>
+      </section>
+
       <aside class="security-note">
         <h2>Seguridad local</h2>
         <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE consulta datos a Cronos (a través del Apps Script o directo al backend) solo cuando abres la vista clínica; no guarda pacientes, notas ni recetas.</p>

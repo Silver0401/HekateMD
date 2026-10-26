@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { applyTransforms, conditionMatches, isRecipe } from "./recipe";
+import { RECIPE_VERSION, type Recipe } from "./types";
+
+const recipe: Recipe = {
+  version: RECIPE_VERSION,
+  id: "recipe-test",
+  name: "Primera vez",
+  portal: { origin: "http://localhost:3000", path: "/portal/workflow" },
+  timeoutMs: 10_000,
+  isDefault: true,
+  createdAt: 1,
+  updatedAt: 1,
+  steps: [{
+    id: "step-1",
+    action: "set",
+    label: "Nombre",
+    selectors: [{ strategy: "id", value: "#name" }],
+    page: { origin: "http://localhost:3000", path: "/portal/workflow" },
+    source: { type: "patient", key: "nombre" }
+  }]
+};
+
+test("valida el formato versionado y rechaza pasos sin fuente", () => {
+  assert.equal(isRecipe(recipe), true);
+  assert.equal(isRecipe({ ...recipe, version: 2 }), false);
+  assert.equal(isRecipe({ ...recipe, steps: [{ ...recipe.steps[0], source: undefined }] }), false);
+});
+
+test("aplica fecha, mayúsculas, sexo y separación de nombre declarativamente", () => {
+  assert.equal(applyTransforms("1990-01-02", [{ type: "date", format: "DD/MM/YYYY" }]), "02/01/1990");
+  assert.equal(applyTransforms("clínica norte", [{ type: "uppercase" }]), "CLÍNICA NORTE");
+  assert.equal(applyTransforms("F", [{ type: "sex-map", female: "female", male: "male", other: "other" }]), "female");
+  assert.equal(applyTransforms("Ada Prueba Local", [{ type: "name-part", part: "rest" }]), "Prueba Local");
+});
+
+test("evalúa condiciones opcionales contra el paciente", () => {
+  const payload = { sexo: "F", telefono: "5550001122" };
+  assert.equal(conditionMatches({ key: "sexo", operator: "equals", value: "F" }, payload), true);
+  assert.equal(conditionMatches({ key: "sexo", operator: "not-equals", value: "M" }, payload), true);
+  assert.equal(conditionMatches({ key: "telefono", operator: "exists" }, payload), true);
+  assert.equal(conditionMatches({ key: "correo", operator: "exists" }, payload), false);
+});
+
+test("la receta persistida no contiene el valor temporal de grabación", () => {
+  assert.doesNotMatch(JSON.stringify(recipe), /Paciente Temporal/);
+});

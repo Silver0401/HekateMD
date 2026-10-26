@@ -4,7 +4,7 @@ import type { ConnectorResult, FieldFillResult } from "./types";
 
 type FormField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-interface UndoEntry {
+export interface UndoEntry {
   field: FormField;
   value: string;
   checked?: boolean;
@@ -123,18 +123,18 @@ function escapeAttribute(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
-function setNativeValue(field: FormField, value: string): void {
+export function setNativeValue(field: FormField, value: string): void {
   const view = field.ownerDocument.defaultView!;
   const prototype = field.tagName === "INPUT" ? view.HTMLInputElement.prototype : field.tagName === "SELECT" ? view.HTMLSelectElement.prototype : view.HTMLTextAreaElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
 }
 
-function setNativeChecked(field: HTMLInputElement, value: boolean): void {
+export function setNativeChecked(field: HTMLInputElement, value: boolean): void {
   const prototype = field.ownerDocument.defaultView!.HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, "checked")?.set?.call(field, value);
 }
 
-function dispatchEvents(field: HTMLElement): void {
+export function dispatchEvents(field: HTMLElement): void {
   const view = field.ownerDocument.defaultView!;
   field.dispatchEvent(new view.Event("input", { bubbles: true }));
   field.dispatchEvent(new view.Event("change", { bubbles: true }));

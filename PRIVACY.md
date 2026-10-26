@@ -1,6 +1,6 @@
 # Política de privacidad de HEKATE
 
-**Última actualización:** 21 de octubre de 2026
+**Última actualización:** 25 de octubre de 2026
 
 HEKATE es una extensión local para Google Chrome que ayuda a transferir datos desde aplicaciones clínicas autorizadas hacia formularios abiertos por el usuario. HEKATE únicamente rellena campos; nunca envía, guarda ni confirma el formulario del sistema externo.
 
@@ -13,10 +13,11 @@ HEKATE guarda localmente:
 - Tokens manuales y su fecha de expiración.
 - El token temporal de dispositivo emitido por Cronos, su vencimiento y el entorno seleccionado.
 - Configuración de conectores aprendidos: nombre, host, ruta, claves y selectores de campos.
+- Recetas grabadas: portal, ruta, escenario, acciones, selectores, condiciones, transforms y referencias a claves. Pueden incluir valores fijos de catálogo elegidos explícitamente por el usuario, pero no los valores temporales usados durante la grabación.
 - Diagnósticos que el usuario descarga explícitamente: `tag`, `type`, `id`, `name` e índice de iframe same-origin; no contienen valores ni etiquetas.
 - El último reporte operativo de llenado, con nombres de claves y estados como llenado, no encontrado o valor inválido.
 
-Los conectores y reportes no contienen los valores enviados al formulario. Los valores anteriores necesarios para deshacer un llenado se mantienen temporalmente en memoria de la pestaña y se eliminan al deshacer, navegar o cerrar la pestaña.
+Los conectores y reportes no contienen los valores enviados al formulario. Durante una grabación los valores se conservan solo en memoria para asignar cada ranura y se descartan al guardar o cancelar. Los valores anteriores necesarios para deshacer un llenado se mantienen temporalmente en memoria de la pestaña y se eliminan al deshacer, navegar o cerrar la pestaña.
 
 ## Uso y transmisión
 
@@ -37,7 +38,7 @@ HEKATE no solicita `<all_urls>` ni acceso general al historial de navegación.
 
 ## Control y eliminación
 
-El usuario puede borrar conectores aprendidos y tokens desde la página de opciones de HEKATE. También puede eliminar todos los datos locales desinstalando la extensión desde Chrome.
+El usuario puede exportar, importar o borrar recetas, y borrar conectores aprendidos y tokens desde la página de opciones de HEKATE. También puede eliminar todos los datos locales desinstalando la extensión desde Chrome.
 
 ## Seguridad
 

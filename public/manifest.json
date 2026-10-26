@@ -31,5 +31,11 @@
     "default_popup": "popup/index.html",
     "default_title": "HEKATE"
   },
+  "commands": {
+    "replay-default-recipe": {
+      "suggested_key": { "default": "Alt+Shift+H", "mac": "MacCtrl+Shift+H" },
+      "description": "Reproducir la receta predeterminada de la pestaña activa"
+    }
+  },
   "options_page": "options/index.html"
 }

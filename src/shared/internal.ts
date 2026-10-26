@@ -6,6 +6,9 @@ export type InternalMessage =
   | { type: "router:dispatch"; request: RouterRequest }
   | { type: "demo:run" }
   | { type: "fill:undo" }
+  | { type: "recipe:replay"; recipeId: string; payload: Record<string, unknown> }
+  | { type: "recipe:arm"; payload: Record<string, unknown> }
+  | { type: "recipe:clear-payload" }
   | { type: "auth:list" }
   | { type: "auth:set"; app: AppId; token: string; expiresAt: number }
   | { type: "auth:remove"; app: AppId };

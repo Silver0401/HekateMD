@@ -1,5 +1,27 @@
 # Progreso de HEKATE
 
+## 2026-10-25 - Fase 5: Grabar y reproducir
+
+### Completado
+
+- Rama local `feat/fase5-grabar-reproducir` creada desde `fix/hekate-link-diagnostics`; no se hizo push, merge, publicación ni deploy.
+- Grabador ordenado de campos y acciones para pantallas, pestañas, links, botones, modales, combos e iframes same-origin. Conserva valores solo en memoria durante la asignación de ranuras y bloquea/excluye el submit final.
+- Receta JSON v1 por `origin`, ruta y escenario, con condiciones y transforms declarativos. Almacenamiento local validado, escenario predeterminado y exportación/importación JSON desde Opciones.
+- Reproductor asíncrono con actionability, `MutationObserver`, timeout configurable, espera de opciones dependientes, eventos de frameworks, pausa Reintentar/Saltar/Abortar, undo y revisión verde/ámbar/roja.
+- Popup y detalle de Cronos permiten elegir escenario y reproducir. `Alt+Shift+H` / `Control+Shift+H` ejecuta la receta predeterminada con el payload clínico retenido solo en memoria mientras la vista clínica está abierta.
+- Portal mock ampliado con pantalla 2, modal retrasado, combo dependiente e iframe dinámico. El E2E graba, descarta valores temporales, reproduce con paciente ficticio y comprueba cero submits.
+
+### Verificación
+
+- `npm run typecheck`: correcto.
+- `npm test`: 15/15.
+- `npm run test:e2e`: 6/6.
+- `npm run build`: correcto.
+
+### Pendiente del dueño
+
+- Probar grabación/reproducción con datos ficticios en el portal real, confirmar selectores y tiempos de carga, y reportar cualquier iframe cross-origin antes de considerar permisos.
+
 ## 2026-10-22 - Transporte por Google Apps Script
 
 ### Completado

@@ -194,6 +194,18 @@ El matching usa host y ruta exactos, ignorando solo la diagonal final. Cada camp
 
 El popup muestra por campo `Llenado`, `No encontrado` o `Valor inválido`. **Deshacer** restaura los valores anteriores mientras la pestaña y su content script sigan activos; el snapshot vive solo en memoria y no se guarda en `chrome.storage`.
 
+## Grabar y reproducir un recorrido
+
+1. Abre la ruta inicial del portal, abre el popup y pulsa **Grabar recorrido**.
+2. Completa una vez el flujo con un paciente ficticio: campos, Siguiente, pestañas, modales y combos. Si pulsas un botón `submit`, HEKATE lo marca como final, lo bloquea y no lo guarda en la receta.
+3. Pulsa **Terminar y revisar**. Asigna cada ranura a un dato de Cronos, un valor fijo de catálogo o **Preguntar al reproducir**; los valores temporales solo viven en memoria durante esta revisión.
+4. Nombra el escenario, por ejemplo “Primera vez”, y guárdalo. Las recetas se exportan, importan y borran desde Opciones.
+5. En el detalle del paciente elige portal y escenario y pulsa **Reproducir**. También puedes ejecutar la receta predeterminada de la pestaña activa con `Alt+Shift+H` (`Control+Shift+H` en macOS; Chrome permite cambiarlo en `chrome://extensions/shortcuts`).
+
+El motor espera cada elemento con `MutationObserver` (10 s por defecto), incluyendo modales, opciones dependientes e iframes same-origin. Dispara eventos de pointer/mouse, `input`, `change` y `blur`. Ante un fallo se detiene y ofrece **Reintentar**, **Saltar** o **Abortar**. Al final muestra una revisión verde/ámbar/roja y nunca pulsa Guardar/Enviar. Los iframes cross-origin quedan fuera hasta declarar un permiso de host específico para su origen. La grabación v1 cubre pantallas dentro del mismo documento (incluidas SPA); una navegación que recarga el documento reinicia el content script y debe dividirse en otra receta.
+
+El JSON versionado admite condiciones por clave y transforms declarativos `date`, `uppercase`, `sex-map` y `name-part`. `Transform` en `src/recipes/types.ts` es el punto de extensión para futuros transforms sugeridos por backend; esta fase no usa IA ni envía el DOM a servicios externos.
+
 ## Configurar tokens
 
 1. Abre el popup y selecciona **Configurar aplicaciones**, o entra a los detalles de la extensión y abre sus opciones.

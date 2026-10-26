@@ -3,6 +3,10 @@ import { fillLearnedConnector, restoreFields, type LearnedFillOutcome } from "..
 import { connectorMatchesUrl, type LearnedConnector } from "../connectors/learned-store";
 import { captureFormStructure } from "./diagnostics";
 import { startLearning } from "./learner";
+import { startRecording } from "./recorder";
+import { replayRecipe } from "./replay";
+import { isRecipe } from "../recipes/recipe";
+import type { Recipe } from "../recipes/types";
 
 interface FillMessage {
   type: "connector:fill";
@@ -24,6 +28,16 @@ interface UndoMessage {
   transactionId: string;
 }
 
+interface RecordMessage {
+  type: "recipe:record";
+}
+
+interface ReplayMessage {
+  type: "recipe:replay";
+  recipe: Recipe;
+  payload: Record<string, unknown>;
+}
+
 declare global {
   interface Window {
     __hekateContentReady?: boolean;
@@ -41,6 +55,10 @@ if (!window.__hekateContentReady) {
       sendResponse(startLearning());
       return false;
     }
+    if (isRecordMessage(message)) {
+      sendResponse(startRecording());
+      return false;
+    }
     if (isDiagnosticMessage(message)) {
       sendResponse({ ok: true, structure: captureFormStructure() });
       return false;
@@ -54,6 +72,14 @@ if (!window.__hekateContentReady) {
       lastUndo = null;
       sendResponse({ ok: true });
       return false;
+    }
+    if (isReplayMessage(message)) {
+      void replayRecipe(message.recipe, message.payload).then(({ undo, ...result }) => {
+        const transactionId = crypto.randomUUID();
+        lastUndo = { transactionId, entries: undo };
+        sendResponse({ ok: true, ...result, transactionId });
+      }).catch((error) => sendResponse({ ok: false, message: error instanceof Error ? error.message : "La reproducción falló." }));
+      return true;
     }
     if (!isFillMessage(message)) return false;
 
@@ -93,4 +119,14 @@ function isUndoMessage(value: unknown): value is UndoMessage {
 
 function isDiagnosticMessage(value: unknown): value is DiagnosticMessage {
   return typeof value === "object" && value !== null && (value as Partial<DiagnosticMessage>).type === "diagnostic:capture";
+}
+
+function isRecordMessage(value: unknown): value is RecordMessage {
+  return typeof value === "object" && value !== null && (value as Partial<RecordMessage>).type === "recipe:record";
+}
+
+function isReplayMessage(value: unknown): value is ReplayMessage {
+  if (typeof value !== "object" || value === null) return false;
+  const message = value as Partial<ReplayMessage>;
+  return message.type === "recipe:replay" && isRecipe(message.recipe) && typeof message.payload === "object" && message.payload !== null;
 }
