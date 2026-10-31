@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HEKATE - conceptos de identidad</title>
+    <style>
+      :root { color-scheme: light; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #153137; background: #edf5f3; }
+      * { box-sizing: border-box; }
+      body { margin: 0; }
+      main { width: min(1120px, calc(100% - 48px)); margin: 0 auto; padding: 56px 0 72px; }
+      header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: end; margin-bottom: 40px; }
+      h1, h2, p { margin-top: 0; }
+      h1 { max-width: 16ch; margin-bottom: 12px; font-size: clamp(2.35rem, 6vw, 4.8rem); line-height: .96; letter-spacing: -.045em; text-wrap: balance; }
+      header p { max-width: 52ch; margin-bottom: 0; color: #456168; line-height: 1.55; }
+      .wordmark { align-self: center; color: #0d5266; font-size: .8rem; font-weight: 800; letter-spacing: .14em; }
+      .concepts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+      article { min-height: 468px; padding: 22px; border: 1px solid #c5d8d4; border-radius: 20px; background: #f9fdfc; }
+      article.recommended { border: 2px solid #0d5266; box-shadow: 0 16px 38px rgb(13 82 102 / .13); }
+      .label { min-height: 24px; margin-bottom: 18px; color: #0d5266; font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+      .symbol { display: grid; height: 184px; place-items: center; margin-bottom: 22px; border-radius: 14px; background: #e5f0ed; }
+      .symbol.dark { background: #153137; }
+      svg { display: block; width: 144px; height: 144px; }
+      h2 { margin-bottom: 8px; font-size: 1.32rem; letter-spacing: -.025em; }
+      article p { min-height: 74px; margin-bottom: 18px; color: #456168; font-size: .91rem; line-height: 1.5; }
+      .swatches { display: flex; gap: 8px; }
+      .swatch { display: grid; min-width: 0; flex: 1; gap: 4px; font-size: .68rem; font-weight: 700; }
+      .chip { width: 100%; height: 24px; border-radius: 5px; }
+      .hex { color: #456168; }
+      @media (max-width: 760px) { header { grid-template-columns: 1fr; } .wordmark { display: none; } .concepts { grid-template-columns: 1fr; } article { min-height: auto; } article p { min-height: 0; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Una llave que sabe a dónde ir.</h1>
+          <p>HEKATE conecta una fuente clínica autorizada con el formulario que el personal ya abrió. Los tres conceptos priorizan una silueta inequívoca a 16 px, una lectura sobria y una relación visual clara con CronosMD.</p>
+        </div>
+        <div class="wordmark">HEKATE<br>IDENTIDAD 01</div>
+      </header>
+      <section class="concepts" aria-label="Conceptos de logo">
+        <article class="recommended">
+          <div class="label">Recomendado</div>
+          <div class="symbol dark">
+            <svg viewBox="0 0 128 128" aria-label="Llave de cruce">
+              <rect x="16" y="16" width="96" height="96" rx="25" fill="#0D5266"/>
+              <path d="M64 67 42 45M64 67l22-22M64 67v24" fill="none" stroke="#F7FBFA" stroke-linecap="round" stroke-linejoin="round" stroke-width="9"/>
+              <circle cx="42" cy="45" r="7" fill="#59B99A"/><circle cx="86" cy="45" r="7" fill="#59B99A"/><circle cx="64" cy="91" r="7" fill="#59B99A"/>
+              <circle cx="64" cy="67" r="8" fill="#F7FBFA"/><circle cx="64" cy="67" r="3" fill="#0D5266"/>
+            </svg>
+          </div>
+          <h2>Llave de cruce</h2>
+          <p>Tres rutas convergen en un punto verificable. El eje inferior evoca una llave sin depender de un pictograma literal; funciona como sello de extensión.</p>
+          <div class="swatches"><div class="swatch"><i class="chip" style="background:#0D5266"></i><span class="hex">#0D5266</span></div><div class="swatch"><i class="chip" style="background:#59B99A"></i><span class="hex">#59B99A</span></div><div class="swatch"><i class="chip" style="background:#F7FBFA;border:1px solid #c5d8d4"></i><span class="hex">#F7FBFA</span></div></div>
+        </article>
+        <article>
+          <div class="label">Concepto 02</div>
+          <div class="symbol">
+            <svg viewBox="0 0 128 128" aria-label="Antorcha triple">
+              <rect x="16" y="16" width="96" height="96" rx="25" fill="#244C4B"/>
+              <path d="M50 85c-11-10-8-25 2-36 0 11 6 14 6 24 8-8 12-17 9-30 18 13 20 33 9 42" fill="none" stroke="#F7FBFA" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+              <path d="M64 88v13M52 101h24" stroke="#D8B46A" stroke-linecap="round" stroke-width="8"/>
+            </svg>
+          </div>
+          <h2>Antorcha triple</h2>
+          <p>Una luz contenida representa guía y vigilancia. Es el vínculo más directo con la mitología de Hékate, con una construcción deliberadamente clínica.</p>
+          <div class="swatches"><div class="swatch"><i class="chip" style="background:#244C4B"></i><span class="hex">#244C4B</span></div><div class="swatch"><i class="chip" style="background:#D8B46A"></i><span class="hex">#D8B46A</span></div><div class="swatch"><i class="chip" style="background:#F7FBFA;border:1px solid #c5d8d4"></i><span class="hex">#F7FBFA</span></div></div>
+        </article>
+        <article>
+          <div class="label">Concepto 03</div>
+          <div class="symbol">
+            <svg viewBox="0 0 128 128" aria-label="Umbral autorizado">
+              <rect x="16" y="16" width="96" height="96" rx="25" fill="#345A72"/>
+              <path d="M42 93V43h44v50M53 93V55h22v38" fill="none" stroke="#F7FBFA" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+              <path d="m57 74 7 7 14-17" fill="none" stroke="#70C1B3" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"/>
+            </svg>
+          </div>
+          <h2>Umbral autorizado</h2>
+          <p>Un portal abierto y una verificación hacen explícito que HEKATE cruza sistemas solo con autorización del usuario. Más institucional, menos distintivo a escala mínima.</p>
+          <div class="swatches"><div class="swatch"><i class="chip" style="background:#345A72"></i><span class="hex">#345A72</span></div><div class="swatch"><i class="chip" style="background:#70C1B3"></i><span class="hex">#70C1B3</span></div><div class="swatch"><i class="chip" style="background:#F7FBFA;border:1px solid #c5d8d4"></i><span class="hex">#F7FBFA</span></div></div>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>
