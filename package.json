@@ -1,12 +1,14 @@
 {
   "name": "hekate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:store": "node scripts/build.mjs --store",
     "dev": "node scripts/build.mjs --watch",
     "package": "npm run build && node scripts/package.mjs",
+    "package:store": "npm run build:store && node scripts/package.mjs --store",
     "portal": "node test-portal/server.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/**/*.test.ts",

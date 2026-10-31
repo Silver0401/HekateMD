@@ -2,8 +2,9 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 
 const { version } = JSON.parse(await readFile("package.json", "utf8"));
+const store = process.argv.includes("--store");
 const outputDirectory = "release";
-const output = `hekate-${version}.zip`;
+const output = `hekate${store ? "-store" : ""}-${version}.zip`;
 
 await mkdir(outputDirectory, { recursive: true });
 await rm(`${outputDirectory}/${output}`, { force: true });
