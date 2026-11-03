@@ -2,7 +2,7 @@
 
 ## Publishing checklist
 
-- [ ] Replace the temporary solid-color icons in `public/icons/` with the approved 16, 48, and 128 px artwork before submission if it is available.
+- [x] Final "Llave de cruce" icons (16, 32, 48, 128) and store assets in `store/assets/` are integrated.
 - [ ] The real destination portal has not been identified. It is intentionally not in `host_permissions`; HEKATE uses `activeTab` and `scripting` only after the user invokes it on the destination tab.
 - [ ] Publish the privacy-policy draft at a public HTTPS URL and enter that URL in the Chrome Web Store listing.
 - [ ] After the store assigns the final extension ID, add that ID to Cronos backend CORS before enabling the Cronos web-to-extension flow.
