@@ -25,6 +25,16 @@ if (store) {
   manifest.externally_connectable = { matches: ["https://www.cronosmd.com/*"] };
 
   await writeFile("dist/manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
+
+  // La tienda solo tiene permiso para producción: desarrollo y localhost fallarían.
+  const optionsPath = "dist/options/index.html";
+  const optionsHtml = await readFile(optionsPath, "utf8");
+  const environmentSelect = /<select name="environment">[\s\S]*?<\/select>/;
+  if (!environmentSelect.test(optionsHtml)) throw new Error("No se encontró el selector de backend en options/index.html.");
+  await writeFile(
+    optionsPath,
+    optionsHtml.replace(environmentSelect, '<select name="environment"><option value="production" selected>Cronos producción</option></select>')
+  );
 }
 
 const build = await context({
