@@ -7,3 +7,19 @@ dist/
 .e2e-extension/
 test-results/
 release/
+
+# Builds empaquetados sueltos
+*.zip
+
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Reportes de pruebas
+playwright-report/
+coverage/
+
+# Editores
+.vscode/
+.idea/
