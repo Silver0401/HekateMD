@@ -26,7 +26,10 @@ export interface HekatePatientDetail {
   doctor: { name: string; cedula?: string; institute?: string };
   latestNote: null | {
     id: string;
+    /** Texto clínico completo (ClinicalHistory desde backend 1.2.5.3; antes Entry.text). */
     text: string;
+    summary?: string;
+    type?: string;
     diagnoses: Array<{ name: string; cie?: string }>;
     authoredAt?: string;
   };

@@ -139,7 +139,8 @@ test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe sin
   await portal.locator("#workflow-reference").fill("CATALOGO-7");
   await portal.frameLocator('iframe[title="Detalle adicional del flujo"]').locator("#workflow-frame-note").fill("5551112233");
   await portal.locator("#workflow-save").click();
-  expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
+  // Al grabar, el Guardar del usuario sí se ejecuta (paciente de prueba) y queda como pausa.
+  expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(1);
   await portal.locator("#hekate-record-stop").click();
 
   await assignSlot(portal, "Nombre completo", "patient", "nombreCompleto");
@@ -157,12 +158,8 @@ test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe sin
   expect(stored).toContain("CATALOGO-7");
 
   await portal.reload();
-  const tabId = await tabIdFor(portal.url());
-  const resultPromise = worker.evaluate(async ({ tabId }) => {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] });
-    const recipe = ((await chrome.storage.local.get("recipes")).recipes as Array<{ name: string }>).find((item) => item.name === "Primera vez E2E");
-    return chrome.tabs.sendMessage(tabId, { type: "recipe:replay", recipe, payload: { nombreCompleto: "Ada Ficticia", telefono: "5550001122" } });
-  }, { tabId });
+  const recipeId = await recipeIdByName("Primera vez E2E");
+  const resultPromise = bg({ type: "replay:start", recipeId, payload: { nombreCompleto: "Ada Ficticia", telefono: "5550001122" }, patientId: "e2e" });
 
   await expect(portal.locator("#workflow-screen-2")).toBeVisible();
   await expect(portal.locator("#workflow-region")).toHaveValue("norte");
@@ -172,9 +169,12 @@ test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe sin
   await expect(portal.frameLocator('iframe[title="Detalle adicional del flujo"]').locator("#workflow-frame-note")).toHaveValue("5550001122");
   const result = await resultPromise;
   expect(result.ok).toBe(true);
-  expect(result.fieldsFilled).toBe(5);
+  expect(result.data.fieldsFilled).toBe(5);
+  expect(result.data.status).toBe("done");
+  // La recarga reinició el contador del mock: HEKATE no envió nada al reproducir.
   expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
   await expect(portal.locator("#hekate-replay-review")).toBeVisible();
+  await expect(portal.locator("#hekate-replay-review")).toContainText("Guardar expediente");
 });
 
 test("vincula, lista, imprime y rellena desde el backend Cronos local", async () => {
@@ -221,6 +221,83 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await clinic.close();
 });
 
+test("graba y reproduce un portal WebForms multipágina con pausas de guardado", async () => {
+  await fetch("http://localhost:3000/legacy/reset", { method: "POST" });
+  await portal.goto("http://localhost:3000/legacy/datos.aspx");
+  await startRecording(portal);
+  await portal.locator("#ctl00_txtNombre").fill("Paciente Prueba SOM");
+  await portal.locator("#ctl00_ddlSexo").selectOption("F");
+  await portal.locator("#ctl00_txtFechaNac").fill("15/03/1988");
+  await portal.locator("#ctl00_btnGuardar").click();
+
+  await portal.waitForURL("**/legacy/nota.aspx");
+  await expect(portal.locator("#hekate-recorder")).toBeVisible();
+  await expect(portal.locator("#hekate-recorder #hekate-record-count")).toHaveText("4 pasos");
+  await portal.locator("#ctl00_txtNota").fill("Nota de prueba grabada");
+  await portal.locator("#ctl00_txtCie").fill("Z00");
+  await portal.locator("#ctl00_lnkGuardar").click();
+
+  await portal.waitForURL("**/legacy/fin.aspx");
+  await expect(portal.locator("#hekate-recorder #hekate-record-count")).toHaveText("7 pasos");
+  await portal.locator("#hekate-record-stop").click();
+  await assignSlot(portal, "Nombre del paciente", "patient", "nombreCompleto");
+  await assignSlot(portal, "Sexo", "patient", "sexo");
+  await slotRow(portal, "Sexo").locator("[data-sex-female]").fill("F");
+  await slotRow(portal, "Sexo").locator("[data-sex-male]").fill("M");
+  await assignSlot(portal, "Fecha de nacimiento", "patient", "fechaNacimiento");
+  await slotRow(portal, "Fecha de nacimiento").locator("[data-date]").selectOption("DD/MM/YYYY");
+  await assignSlot(portal, "Nota de evolución", "patient", "notas");
+  await assignSlot(portal, "CIE-10", "patient", "cie");
+  await expect(portal.locator("#hekate-clicks input[data-pause]:checked")).toHaveCount(2);
+  await portal.locator("#hekate-recipe-name").fill("SOM consulta E2E");
+  await portal.locator("#hekate-recipe-save").click();
+  await expect(portal.locator("#hekate-recorder")).toHaveCount(0);
+
+  const stored = await worker.evaluate(async () => JSON.stringify((await chrome.storage.local.get("recipes")).recipes));
+  for (const typed of ["Paciente Prueba SOM", "15/03/1988", "Nota de prueba grabada"]) expect(stored).not.toContain(typed);
+  const recipe = JSON.parse(stored).find((item: { name: string }) => item.name === "SOM consulta E2E");
+  expect(recipe.portal.path).toBe("/legacy/datos.aspx");
+  expect(recipe.steps.filter((step: { action: string }) => step.action === "checkpoint")).toHaveLength(2);
+  expect((await (await fetch("http://localhost:3000/legacy/state")).json()).saves).toBe(2);
+
+  // Reproducción real: vista clínica con el paciente del backend mock.
+  await portal.goto("http://localhost:3000/legacy/datos.aspx");
+  const clinic = await context.newPage();
+  await clinic.goto(`chrome-extension://${extensionId}/clinic/index.html`);
+  await clinic.locator("#patients button").click();
+  await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
+  await clinic.locator("#recipe-select").selectOption({ label: "localhost:3000 · SOM consulta E2E" });
+  await clinic.locator("#replay-recipe").click();
+  await expect(clinic.locator("#fill-feedback")).toContainText("pulsa Guardar tú");
+
+  await expect(portal.locator("#ctl00_txtNombre")).toHaveValue("Ada Prueba Local");
+  await expect(portal.locator("#ctl00_ddlSexo")).toHaveValue("F");
+  await expect(portal.locator("#ctl00_txtFechaNac")).toHaveValue("01/01/1990");
+  await expect(portal.locator("#hekate-replay-checkpoint")).toBeVisible();
+  expect((await (await fetch("http://localhost:3000/legacy/state")).json()).saves).toBe(2);
+
+  // El usuario guarda la sección; HEKATE retoma solo en la página siguiente.
+  await portal.locator("#ctl00_btnGuardar").click();
+  await portal.waitForURL("**/legacy/nota.aspx");
+  await expect(portal.locator("#ctl00_txtNota")).toHaveValue("Evolución ficticia para prueba local.");
+  await expect(portal.locator("#ctl00_txtCie")).toHaveValue("Z09");
+  await expect(portal.locator("#hekate-replay-review")).toBeVisible();
+  await expect(portal.locator("#hekate-replay-review")).toContainText("Guardar nota");
+  const state = await (await fetch("http://localhost:3000/legacy/state")).json();
+  expect(state.saves).toBe(3);
+  expect(state.datos["ctl00$txtNombre"]).toBe("Ada Prueba Local");
+  expect(state.datos["ctl00$ddlSexo"]).toBe("F");
+  expect(state.datos["ctl00$txtFechaNac"]).toBe("01/01/1990");
+
+  const storage = await worker.evaluate(async () => JSON.stringify({ local: await chrome.storage.local.get(), session: await chrome.storage.session.get() }));
+  for (const phi of ["Ada Prueba Local", "Evolución ficticia", "MOCK900101MNLCCC01"]) expect(storage).not.toContain(phi);
+  await clinic.close();
+});
+
+function slotRow(page: Page, label: string) {
+  return page.locator("#hekate-slots article").filter({ has: page.locator("strong", { hasText: label }) });
+}
+
 async function startLearning(page: Page): Promise<void> {
   const tabId = await tabIdFor(page.url());
   await worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] }), tabId);
@@ -231,10 +308,22 @@ async function startLearning(page: Page): Promise<void> {
 
 async function startRecording(page: Page): Promise<void> {
   const tabId = await tabIdFor(page.url());
-  await worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] }), tabId);
-  const response = await worker.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: "recipe:record" }), tabId);
+  const response = await bg({ type: "rec:start", tabId });
   expect(response.ok).toBe(true);
   await expect(page.locator("#hekate-recorder")).toBeVisible();
+}
+
+/** Mensaje interno al background desde una página de la extensión (como el popup). */
+async function bg(message: Record<string, unknown>): Promise<any> {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/options/index.html`);
+  const response = await page.evaluate((payload) => chrome.runtime.sendMessage(payload), message);
+  await page.close();
+  return response;
+}
+
+async function recipeIdByName(name: string): Promise<string> {
+  return worker.evaluate(async (name) => ((await chrome.storage.local.get("recipes")).recipes as Array<{ id: string; name: string }>).find((item) => item.name === name)!.id, name);
 }
 
 async function assignSlot(page: Page, label: string, source: "patient" | "fixed" | "prompt", key?: string): Promise<void> {

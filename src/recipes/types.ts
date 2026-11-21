@@ -3,7 +3,8 @@ import type { SelectorRef } from "../connectors/selectors";
 
 export const RECIPE_VERSION = 1 as const;
 
-export type RecipeAction = "click" | "set";
+/** `checkpoint`: botón que el usuario pulsa a mano (Guardar por sección). HEKATE espera y sigue en la pantalla siguiente. */
+export type RecipeAction = "click" | "set" | "checkpoint";
 
 export type ValueSource =
   | { type: "patient"; key: LearnableFieldKey }
@@ -48,6 +49,8 @@ export interface Recipe {
 
 export interface DraftRecipeStep extends Omit<RecipeStep, "source"> {
   recordedValue?: string | boolean;
+  /** Botón con texto de guardar/enviar: siempre pausa, el usuario no puede automatizarlo. */
+  forcedPause?: boolean;
 }
 
 export interface Transform {

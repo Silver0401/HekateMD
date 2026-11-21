@@ -195,7 +195,7 @@ function recipeRow(recipe: Recipe): HTMLElement {
   const title = document.createElement("h3");
   const location = document.createElement("p");
   title.textContent = `${recipe.name}${recipe.isDefault ? " · predeterminada" : ""}`;
-  location.textContent = `${recipe.portal.origin}${recipe.portal.path} · v${recipe.version} · ${recipe.steps.length} pasos`;
+  location.textContent = `${recipe.portal.origin}${recipe.portal.path} · v${recipe.version} · ${recipe.steps.length} pasos · ${recipe.steps.filter((step) => step.action === "checkpoint").length} pausas de guardado`;
   info.append(title, location);
   row.append(info, connectorButton("Borrar", async () => {
     if (!confirm(`¿Borrar la receta ${recipe.name}?`)) return;

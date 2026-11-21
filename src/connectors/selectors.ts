@@ -76,13 +76,13 @@ export function resolveSelector(selectors: SelectorRef[], root: Document = docum
   return null;
 }
 
-export function resolveFrame(selectors: SelectorRef[], root: Document = document): HTMLIFrameElement | null {
+export function resolveFrame(selectors: SelectorRef[], root: Document = document): HTMLIFrameElement | HTMLFrameElement | null {
   for (const selector of selectors) {
     if (selector.strategy === "label") continue;
     const css = selector.strategy === "aria-label" ? `[aria-label="${escapeAttribute(selector.value)}"]` : selector.value;
     try {
       const frame = root.querySelector(css);
-      if (frame instanceof HTMLIFrameElement) return frame;
+      if (frame instanceof HTMLIFrameElement || frame instanceof HTMLFrameElement) return frame;
     } catch {
       // Try the next learned selector.
     }
@@ -113,11 +113,11 @@ export function resolveTarget(selectors: SelectorRef[], root: Document = documen
   return null;
 }
 
-export function selectorsForFrame(frame: HTMLIFrameElement): SelectorRef[] {
+export function selectorsForFrame(frame: HTMLIFrameElement | HTMLFrameElement): SelectorRef[] {
   return selectorCandidates({
     id: frame.id,
     name: frame.getAttribute("name") ?? undefined,
-    ariaLabel: frame.getAttribute("aria-label") ?? (frame.title || undefined),
+    ariaLabel: frame.getAttribute("aria-label") ?? (frame.getAttribute("title") || undefined),
     css: stableCssSelector(frame)
   });
 }
@@ -144,7 +144,7 @@ function fieldByLabel(text: string, root: Document): HTMLInputElement | HTMLSele
 }
 
 function isFormField(value: Element | null): value is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement {
-  return value !== null && ["INPUT", "SELECT", "TEXTAREA"].includes(value.tagName);
+  return value !== null && ["INPUT", "SELECT", "TEXTAREA"].includes(value.tagName.toUpperCase());
 }
 
 export function visibleText(element: Element): string {

@@ -6,6 +6,7 @@ import type { InternalMessage } from "../shared/internal";
 import type { LastFillResult } from "../shared/internal";
 import type { FieldFillResult } from "../connectors/types";
 import { defaultRecipeForUrl, getRecipe, recipeMatchesUrl } from "../recipes/store";
+import { SESSION_TTL_MS, recordingKey, replayKey, type HelloResponse, type RecordingState, type ReplayState, type SegmentResult } from "../shared/session";
 import type { Recipe } from "../recipes/types";
 import {
   PROTOCOL_VERSION,
@@ -28,7 +29,6 @@ const DEMO_PAYLOAD = {
 };
 
 const LAST_FILL_KEY = "last-fill-result";
-let armedPayload: Record<string, unknown> | null = null;
 
 chrome.runtime.onMessageExternal.addListener((message: unknown, sender, sendResponse) => {
   void handleExternal(message, sender).then(sendResponse);
@@ -37,14 +37,20 @@ chrome.runtime.onMessageExternal.addListener((message: unknown, sender, sendResp
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
-  void handleInternal(message).then(sendResponse);
+  void handleInternal(message, sender).then(sendResponse);
   return true;
 });
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command !== "replay-default-recipe" || tab.id === undefined || !tab.url) return;
-  void replayDefault(tab).catch(() => undefined);
+  if (command !== "replay-default-recipe" || tab?.id === undefined || !tab.url) return;
+  void replayShortcut(tab).catch(() => undefined);
 });
+
+chrome.runtime.onInstalled.addListener(() => void syncPortalScripts());
+chrome.runtime.onStartup.addListener(() => void syncPortalScripts());
+chrome.permissions.onAdded.addListener(() => void syncPortalScripts());
+chrome.permissions.onRemoved.addListener(() => void syncPortalScripts());
+chrome.tabs.onRemoved.addListener((tabId) => void chrome.storage.session.remove([recordingKey(tabId), replayKey(tabId)]));
 
 async function handleExternal(message: unknown, sender: chrome.runtime.MessageSender): Promise<RouterResponse> {
   const parsed = parseRouterRequest(message);
@@ -68,8 +74,9 @@ async function handleExternal(message: unknown, sender: chrome.runtime.MessageSe
   return dispatch(request);
 }
 
-async function handleInternal(message: unknown): Promise<unknown> {
+async function handleInternal(message: unknown, sender: chrome.runtime.MessageSender): Promise<unknown> {
   if (!isInternalMessage(message)) return { ok: false, message: "Mensaje interno no válido." };
+  const senderTab = sender.tab?.id;
 
   try {
     switch (message.type) {
@@ -91,44 +98,213 @@ async function handleInternal(message: unknown): Promise<unknown> {
         return runDemo();
       case "fill:undo":
         return undoLastFill();
-      case "recipe:replay":
-        if (Object.keys(message.payload).length) armedPayload = message.payload;
-        return dispatchRecipe(message.recipeId, message.payload);
-      case "recipe:arm":
-        armedPayload = message.payload;
+      case "portal:sync":
+        return { ok: true, origins: await syncPortalScripts() };
+
+      case "session:hello":
+        if (senderTab === undefined || sender.frameId !== 0) return {};
+        return hello(senderTab);
+
+      case "rec:start":
+        await setSession(recordingKey(message.tabId), { steps: [], startedAt: Date.now() } satisfies RecordingState);
+        return sendToTab(message.tabId, { type: "recorder:mount", count: 0 });
+      case "rec:resume": {
+        const recording = await getRecording(message.tabId);
+        if (!recording) return { ok: false, message: "No hay una grabación en curso en esta pestaña." };
+        return sendToTab(message.tabId, { type: "recorder:mount", count: recording.steps.length });
+      }
+      case "rec:status": {
+        const recording = await getRecording(message.tabId);
+        return { ok: true, active: Boolean(recording), count: recording?.steps.length ?? 0 };
+      }
+      case "rec:upsert":
+        if (senderTab === undefined) return { ok: false };
+        return serial(async () => {
+          const recording = await getRecording(senderTab);
+          if (!recording) return { ok: false, message: "La grabación ya no está activa." };
+          const index = recording.steps.findIndex((step) => step.id === message.step.id);
+          if (index >= 0) recording.steps[index] = message.step;
+          else recording.steps.push(message.step);
+          await setSession(recordingKey(senderTab), recording);
+          return { ok: true, count: recording.steps.length };
+        });
+      case "rec:get":
+        return { ok: true, steps: senderTab === undefined ? [] : (await getRecording(senderTab))?.steps ?? [] };
+      case "rec:clear":
+        if (senderTab !== undefined) await chrome.storage.session.remove(recordingKey(senderTab));
         return { ok: true };
-      case "recipe:clear-payload":
-        armedPayload = null;
-        return { ok: true };
+
+      case "replay:start":
+        return startReplay(message.recipeId, message.payload, message.patientId, message.tabId);
+      case "replay:resume":
+        return resumeReplay(message.tabId);
+      case "replay:status": {
+        const state = await getReplay(message.tabId);
+        return { ok: true, active: Boolean(state) };
+      }
+      case "replay:progress":
+        if (senderTab === undefined) return { ok: false };
+        return serial(async () => {
+          const state = await getReplay(senderTab);
+          if (!state) return { ok: false };
+          if (message.next !== undefined) state.next = message.next;
+          if (message.review) Object.assign(state.review, message.review);
+          if (message.fields) Object.assign(state.fields, message.fields);
+          await setSession(replayKey(senderTab), state);
+          if (message.transactionId) await storeLastFill(senderTab, state, message.transactionId);
+          return { ok: true };
+        });
+      case "replay:finish":
+        if (senderTab === undefined) return { ok: false };
+        return serial(async () => {
+          const state = await getReplay(senderTab);
+          await chrome.storage.session.remove(replayKey(senderTab));
+          return { ok: true, review: state?.review ?? {} };
+        });
     }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "La operación interna falló." };
   }
 }
 
-async function replayDefault(tab: chrome.tabs.Tab): Promise<void> {
-  const recipe = await defaultRecipeForUrl(new URL(tab.url!));
-  if (!recipe || tab.id === undefined) return;
-  await dispatchRecipe(recipe.id, armedPayload ?? {}, tab.id);
+/* ---------- Portales autorizados: content script en cada recarga ---------- */
+
+const PORTAL_SCRIPT_ID = "hekate-portales";
+const API_HOSTS = new Set([
+  "cronos-backend-production.up.railway.app",
+  "cronos-backend-development.up.railway.app",
+  "script.google.com",
+  "script.googleusercontent.com",
+  "localhost:3030"
+]);
+
+/**
+ * Registra el content script en los orígenes que el usuario autorizó con
+ * "Activar en este portal" (permiso de host opcional). Así grabación y
+ * reproducción continúan tras cada recarga completa del portal (WebForms).
+ */
+async function syncPortalScripts(): Promise<string[]> {
+  const granted = (await chrome.permissions.getAll()).origins ?? [];
+  const matches = granted.filter((pattern) => {
+    const match = /^(https?):\/\/([^/]+)\//.exec(pattern);
+    return Boolean(match && !match[2]!.includes("*") && !API_HOSTS.has(match[2]!));
+  });
+  const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [PORTAL_SCRIPT_ID] });
+  if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [PORTAL_SCRIPT_ID] });
+  if (matches.length) {
+    await chrome.scripting.registerContentScripts([{
+      id: PORTAL_SCRIPT_ID,
+      matches,
+      js: ["content/index.js"],
+      runAt: "document_idle",
+      allFrames: false,
+      persistAcrossSessions: true
+    }]);
+  }
+  return matches;
 }
 
-async function dispatchRecipe(recipeId: string, payload: Record<string, unknown>, preferredTabId?: number): Promise<unknown> {
+/* ---------- Sesiones por pestaña ---------- */
+
+let queue: Promise<unknown> = Promise.resolve();
+function serial<T>(task: () => Promise<T>): Promise<T> {
+  const next = queue.then(task, task);
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+async function setSession(key: string, value: unknown): Promise<void> {
+  await chrome.storage.session.set({ [key]: value });
+}
+
+async function getRecording(tabId: number): Promise<RecordingState | null> {
+  const value = (await chrome.storage.session.get(recordingKey(tabId)))[recordingKey(tabId)] as RecordingState | undefined;
+  if (!value || Date.now() - value.startedAt > SESSION_TTL_MS) return null;
+  return value;
+}
+
+async function getReplay(tabId: number): Promise<ReplayState | null> {
+  const value = (await chrome.storage.session.get(replayKey(tabId)))[replayKey(tabId)] as ReplayState | undefined;
+  if (!value || Date.now() - value.startedAt > SESSION_TTL_MS) return null;
+  return value;
+}
+
+async function hello(tabId: number): Promise<HelloResponse> {
+  const recording = await getRecording(tabId);
+  if (recording) return { recording: { count: recording.steps.length } };
+  const state = await getReplay(tabId);
+  if (!state) return {};
+  const recipe = await getRecipe(state.recipeId);
+  if (!recipe) {
+    await chrome.storage.session.remove(replayKey(tabId));
+    return {};
+  }
+  const clinic = await clinicPayload();
+  if (!clinic || clinic.patientId !== state.patientId) {
+    return { replayBlocked: { message: "HEKATE pausó la reproducción: abre «Pacientes de Cronos» con el mismo paciente y pulsa «Continuar reproducción» en el popup." } };
+  }
+  return { replay: { recipe, state, payload: clinic.payload } };
+}
+
+/** El payload vive solo en la vista clínica abierta; nunca se guarda. */
+async function clinicPayload(): Promise<{ patientId: string; payload: Record<string, unknown> } | null> {
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "clinic:payload" }) as { ok?: boolean; patientId?: string; payload?: Record<string, unknown> } | undefined;
+    return response?.ok && response.patientId && response.payload ? { patientId: response.patientId, payload: response.payload } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function sendToTab(tabId: number, payload: unknown): Promise<any> {
+  try {
+    return await chrome.tabs.sendMessage(tabId, payload, { frameId: 0 });
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] });
+    return chrome.tabs.sendMessage(tabId, payload, { frameId: 0 });
+  }
+}
+
+async function startReplay(recipeId: string, payload?: Record<string, unknown>, patientId?: string, tabId?: number): Promise<unknown> {
   const recipe = await getRecipe(recipeId);
   if (!recipe) return { ok: false, message: "No se encontró la receta." };
-  const tab = preferredTabId === undefined ? await findRecipeTab(recipe) : await chrome.tabs.get(preferredTabId);
-  if (!tab?.id || !tab.url || !recipeMatchesUrl(recipe, new URL(tab.url))) return { ok: false, message: "Abre la ruta de la receta y activa HEKATE en esa pestaña." };
-  const contentMessage = { type: "recipe:replay", recipe, payload };
-  let result: { ok: boolean; fieldsFilled?: number; fields?: FieldFillResult[]; transactionId?: string; message?: string };
-  try {
-    result = await chrome.tabs.sendMessage(tab.id, contentMessage);
-  } catch {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/index.js"] });
-    result = await chrome.tabs.sendMessage(tab.id, contentMessage);
+  const tab = tabId === undefined ? await findRecipeTab(recipe) : await chrome.tabs.get(tabId);
+  if (!tab?.id || !tab.url || !recipeMatchesUrl(recipe, new URL(tab.url))) {
+    return { ok: false, message: "Abre en el portal la pantalla donde empieza la receta. Si el portal no está activado, abre también el popup de HEKATE sobre esa pestaña." };
   }
-  if (!result.ok || result.fieldsFilled === undefined || !result.fields) return { ok: false, message: result.message ?? "No fue posible reproducir la receta." };
-  const lastFill: LastFillResult = { tabId: tab.id, target: recipe.id, transactionId: result.transactionId ?? null, fields: result.fields };
+  const data = payload && patientId ? { payload, patientId } : await clinicPayload();
+  if (!data) return { ok: false, message: "Abre «Pacientes de Cronos» y selecciona al paciente antes de reproducir." };
+  const state: ReplayState = { recipeId, next: 0, patientId: data.patientId, review: {}, fields: {}, startedAt: Date.now() };
+  await setSession(replayKey(tab.id), state);
+  return runOnTab(tab.id, recipe, state, data.payload);
+}
+
+async function resumeReplay(tabId: number): Promise<unknown> {
+  const response = await hello(tabId);
+  if (response.replayBlocked) return { ok: false, message: response.replayBlocked.message };
+  if (!response.replay) return { ok: false, message: "No hay una reproducción en curso en esta pestaña." };
+  return runOnTab(tabId, response.replay.recipe, response.replay.state, response.replay.payload);
+}
+
+async function runOnTab(tabId: number, recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<unknown> {
+  const result = await sendToTab(tabId, { type: "replay:run", recipe, state, payload }) as SegmentResult;
+  if (!result?.ok) return { ok: false, message: result?.message ?? "No fue posible reproducir la receta." };
+  return { ok: true, data: { status: result.status, fieldsFilled: result.fieldsFilled ?? 0 } };
+}
+
+async function replayShortcut(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined) return;
+  if (await getReplay(tab.id)) {
+    await resumeReplay(tab.id);
+    return;
+  }
+  const recipe = await defaultRecipeForUrl(new URL(tab.url!));
+  if (recipe) await startReplay(recipe.id, undefined, undefined, tab.id);
+}
+
+async function storeLastFill(tabId: number, state: ReplayState, transactionId: string): Promise<void> {
+  const lastFill: LastFillResult = { tabId, target: state.recipeId, transactionId, fields: Object.values(state.fields) };
   await chrome.storage.session.set({ [LAST_FILL_KEY]: lastFill });
-  return { ok: true, data: { fieldsFilled: result.fieldsFilled, fields: result.fields } };
 }
 
 async function findRecipeTab(recipe: Recipe): Promise<chrome.tabs.Tab | null> {
@@ -246,18 +422,31 @@ function failure(requestId: string, code: RouterErrorCode, message: string): Rou
 function isInternalMessage(value: unknown): value is InternalMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const message = value as Record<string, unknown>;
-  if (message.type === "router:status" || message.type === "auth:list" || message.type === "demo:run" || message.type === "fill:undo") return true;
-  if (message.type === "recipe:replay") return typeof message.recipeId === "string" && typeof message.payload === "object" && message.payload !== null;
-  if (message.type === "recipe:arm") return typeof message.payload === "object" && message.payload !== null;
-  if (message.type === "recipe:clear-payload") return true;
-  if (message.type === "router:dispatch") return typeof message.request === "object" && message.request !== null;
-  if (message.type === "auth:remove") return isAppId(message.app);
-  return (
-    message.type === "auth:set" &&
-    isAppId(message.app) &&
-    typeof message.token === "string" &&
-    typeof message.expiresAt === "number"
-  );
+  const isTab = (id: unknown) => typeof id === "number" && Number.isInteger(id);
+  const isObject = (item: unknown) => typeof item === "object" && item !== null && !Array.isArray(item);
+  switch (message.type) {
+    case "router:status": case "auth:list": case "demo:run": case "fill:undo": case "portal:sync":
+    case "session:hello": case "rec:get": case "rec:clear":
+      return true;
+    case "replay:start":
+      return typeof message.recipeId === "string" && (message.payload === undefined || isObject(message.payload)) && (message.patientId === undefined || typeof message.patientId === "string") && (message.tabId === undefined || isTab(message.tabId));
+    case "replay:resume": case "replay:status": case "rec:start": case "rec:resume": case "rec:status":
+      return isTab(message.tabId);
+    case "replay:progress":
+      return (message.next === undefined || isTab(message.next)) && (message.review === undefined || isObject(message.review)) && (message.fields === undefined || isObject(message.fields));
+    case "replay:finish":
+      return true;
+    case "rec:upsert":
+      return isObject(message.step) && typeof (message.step as Record<string, unknown>).id === "string";
+    case "router:dispatch":
+      return isObject(message.request);
+    case "auth:remove":
+      return isAppId(message.app);
+    case "auth:set":
+      return isAppId(message.app) && typeof message.token === "string" && typeof message.expiresAt === "number";
+    default:
+      return false;
+  }
 }
 
 function isLastFill(value: unknown): value is LastFillResult {

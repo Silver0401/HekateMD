@@ -45,10 +45,10 @@ export function isRecipe(value: unknown): value is Recipe {
 }
 
 function isStep(value: unknown): boolean {
-  if (!record(value) || typeof value.id !== "string" || !["click", "set"].includes(String(value.action)) || typeof value.label !== "string") return false;
+  if (!record(value) || typeof value.id !== "string" || !["click", "set", "checkpoint"].includes(String(value.action)) || typeof value.label !== "string") return false;
   if (!selectors(value.selectors) || (value.frameSelectors !== undefined && !selectors(value.frameSelectors))) return false;
   if (!record(value.page) || typeof value.page.origin !== "string" || typeof value.page.path !== "string") return false;
-  if (value.action === "click") return value.source === undefined;
+  if (value.action === "click" || value.action === "checkpoint") return value.source === undefined;
   if (!record(value.source) || !["patient", "fixed", "prompt"].includes(String(value.source.type))) return false;
   if (value.source.type === "patient" && !isLearnableFieldKey(value.source.key)) return false;
   if (value.source.type === "fixed" && !["string", "boolean"].includes(typeof value.source.value)) return false;

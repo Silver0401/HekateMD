@@ -15,9 +15,17 @@ const clinicButton = document.querySelector<HTMLButtonElement>("#open-clinic")!;
 const recordButton = document.querySelector<HTMLButtonElement>("#record-recipe")!;
 const replayButton = document.querySelector<HTMLButtonElement>("#replay-recipe")!;
 const recipeSelect = document.querySelector<HTMLSelectElement>("#recipe-select")!;
+const portalSection = document.querySelector<HTMLElement>("#portal-access")!;
+const portalIndicator = document.querySelector<HTMLSpanElement>("#portal-indicator")!;
+const portalMessage = document.querySelector<HTMLParagraphElement>("#portal-message")!;
+const enablePortalButton = document.querySelector<HTMLButtonElement>("#enable-portal")!;
+let activeTab: chrome.tabs.Tab | undefined;
+let recordingActive = false;
+let replayActive = false;
 
 void refreshStatus();
 void renderRecipes();
+void renderSession();
 
 demoButton.addEventListener("click", async () => {
   setBusy(true);
@@ -55,9 +63,11 @@ learnButton.addEventListener("click", async () => {
 recordButton.addEventListener("click", async () => {
   setBusy(true);
   try {
-    const response = await sendToActive<{ ok: boolean; message: string }>({ type: "recipe:record" }, "Abre primero el portal que quieres grabar.");
-    if (!response.ok) throw new Error(response.message);
-    setState("Grabando", "Completa el recorrido con datos ficticios y termina desde el panel de HEKATE.", "success");
+    const tab = await requireHttpTab("Abre primero el portal que quieres grabar.");
+    const response = await send({ type: recordingActive ? "rec:resume" : "rec:start", tabId: tab.id! }) as { ok: boolean; message: string };
+    if (!response?.ok) throw new Error(response?.message ?? "No fue posible grabar.");
+    setState("Grabando", "Completa el recorrido con el paciente de prueba y termina desde el panel de HEKATE.", "success");
+    window.close();
   } catch (error) {
     setState("Atención", error instanceof Error ? error.message : "No fue posible grabar.", "error");
   }
@@ -66,9 +76,24 @@ recordButton.addEventListener("click", async () => {
 
 replayButton.addEventListener("click", async () => {
   setBusy(true);
-  const response = await send({ type: "recipe:replay", recipeId: recipeSelect.value, payload: {} }) as { ok: boolean; message?: string; data?: { fieldsFilled: number } };
-  setState(response.ok ? "Reproducido" : "Atención", response.ok ? `${response.data?.fieldsFilled ?? 0} campos preparados. Revisa el portal antes de guardar.` : response.message ?? "No fue posible reproducir.", response.ok ? "success" : "error");
+  try {
+    const tab = await requireHttpTab("Abre primero el portal.");
+    const response = await send(replayActive ? { type: "replay:resume", tabId: tab.id! } : { type: "replay:start", recipeId: recipeSelect.value, tabId: tab.id! }) as { ok: boolean; message?: string; data?: { status?: string; fieldsFilled: number } };
+    if (!response?.ok) throw new Error(response?.message ?? "No fue posible reproducir.");
+    setState("Reproduciendo", replayMessage(response.data?.status, response.data?.fieldsFilled ?? 0), "success");
+  } catch (error) {
+    setState("Atención", error instanceof Error ? error.message : "No fue posible reproducir.", "error");
+  }
   setBusy(false);
+});
+
+enablePortalButton.addEventListener("click", async () => {
+  const origin = tabOrigin(activeTab);
+  if (!origin) return;
+  // El diálogo de permiso puede cerrar el popup; el background sincroniza con permissions.onAdded.
+  const granted = await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false);
+  if (granted) await send({ type: "portal:sync" });
+  await renderSession();
 });
 
 diagnosticButton.addEventListener("click", async () => {
@@ -142,7 +167,7 @@ function setBusy(busy: boolean): void {
   clinicButton.disabled = busy;
   undoButton.disabled = busy;
   recordButton.disabled = busy;
-  replayButton.disabled = busy || !recipeSelect.value;
+  replayButton.disabled = busy || (!recipeSelect.value && !replayActive);
   demoButton.textContent = busy ? "Ejecutando..." : "Abrir y rellenar demo";
 }
 
@@ -154,18 +179,49 @@ async function renderRecipes(): Promise<void> {
     option.textContent = `${new URL(recipe.portal.origin).host} · ${recipe.name}`;
     return option;
   }) : [new Option("Sin recetas guardadas", "")]));
-  replayButton.disabled = !recipeSelect.value;
+  replayButton.disabled = !recipeSelect.value && !replayActive;
 }
 
-async function sendToActive<T>(payload: unknown, missingMessage: string): Promise<T> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error(missingMessage);
+async function renderSession(): Promise<void> {
+  [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const origin = tabOrigin(activeTab);
+  if (!origin || activeTab?.id === undefined) return;
+  const granted = await chrome.permissions.contains({ origins: [`${origin}/*`] }).catch(() => false);
+  portalSection.hidden = false;
+  portalIndicator.textContent = granted ? "Activado" : "Sin activar";
+  portalIndicator.dataset.state = granted ? "success" : "error";
+  portalMessage.textContent = granted
+    ? `${origin}: HEKATE continúa solo en cada página del portal.`
+    : `${origin}: sin activar, tras cada recarga tendrás que abrir este popup y pulsar «Continuar».`;
+  enablePortalButton.hidden = granted;
+  const recording = await send({ type: "rec:status", tabId: activeTab.id }) as { active?: boolean; count?: number };
+  recordingActive = Boolean(recording?.active);
+  recordButton.textContent = recordingActive ? `Continuar grabación (${recording.count ?? 0} pasos)` : "Grabar recorrido";
+  const replay = await send({ type: "replay:status", tabId: activeTab.id }) as { active?: boolean };
+  replayActive = Boolean(replay?.active);
+  replayButton.textContent = replayActive ? "Continuar reproducción" : "Reproducir";
+  replayButton.disabled = !recipeSelect.value && !replayActive;
+}
+
+function tabOrigin(tab: chrome.tabs.Tab | undefined): string | null {
   try {
-    return await chrome.tabs.sendMessage(tab.id, payload) as T;
+    const url = tab?.url ? new URL(tab.url) : null;
+    return url && /^https?:$/.test(url.protocol) ? url.origin : null;
   } catch {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/index.js"] });
-    return await chrome.tabs.sendMessage(tab.id, payload) as T;
+    return null;
   }
+}
+
+async function requireHttpTab(message: string): Promise<chrome.tabs.Tab> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error(message);
+  return tab;
+}
+
+function replayMessage(status: string | undefined, filled: number): string {
+  if (status === "checkpoint") return `${filled} campos listos. Revisa la sección y pulsa Guardar en el portal; HEKATE sigue en la pantalla siguiente.`;
+  if (status === "navigating") return "El portal cambió de página; HEKATE continúa allí.";
+  return `${filled} campos preparados. Revisa el portal antes de guardar.`;
 }
 
 function downloadDiagnostic(structure: unknown): void {

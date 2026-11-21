@@ -1,67 +1,85 @@
 import { randomId } from "../shared/random-id";
-import { LEARNABLE_FIELDS, type LearnableFieldKey } from "../connectors/field-keys";
+import { PAYLOAD_FIELDS, type LearnableFieldKey } from "../connectors/field-keys";
+import { isSaveControl, isSubmitControl, controlText } from "../connectors/save-controls";
 import { selectorsForFrame, selectorsForTarget, visibleText } from "../connectors/selectors";
 import { saveRecipe } from "../recipes/store";
-import { RECIPE_VERSION, type DraftRecipeStep, type RecipeStep, type ValueSource } from "../recipes/types";
+import { RECIPE_VERSION, type DraftRecipeStep, type RecipeStep, type TransformSpec, type ValueSource } from "../recipes/types";
 
 declare global {
   interface Window {
-    __hekateRecorderOpen?: boolean;
+    __hekateRecorder?: { setCount(count: number): void };
   }
 }
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+const FIELD_TAGS = ["INPUT", "SELECT", "TEXTAREA"];
+const CLICKABLE = "button, a, [role=button], [role=tab], input[type=submit], input[type=button], input[type=image]";
 
-export function startRecording(): { ok: boolean; message: string } {
-  if (window.__hekateRecorderOpen) return { ok: false, message: "Ya hay una grabación activa." };
-  window.__hekateRecorderOpen = true;
+/**
+ * Graba un recorrido que puede abarcar varias páginas. Cada paso se manda al
+ * background en cuanto ocurre (memoria de sesión, nunca disco), porque los
+ * botones Guardar del portal recargan el documento. En la página siguiente el
+ * content script vuelve a montar este panel con el conteo acumulado.
+ */
+export function mountRecorder(initialCount: number): { ok: boolean; message: string } {
+  if (window.__hekateRecorder) {
+    window.__hekateRecorder.setCount(initialCount);
+    return { ok: true, message: "Grabación activa." };
+  }
 
-  const steps: DraftRecipeStep[] = [];
   const fields = new Map<Field, DraftRecipeStep>();
   const documents = new Set<Document>();
   const observers: MutationObserver[] = [];
   const host = document.createElement("div");
   host.id = "hekate-recorder";
-  host.style.cssText = "position:fixed;inset:0 auto auto 0;z-index:2147483647";
+  host.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = panel();
   document.documentElement.append(host);
   const count = shadow.querySelector<HTMLElement>("#hekate-record-count")!;
   const feedback = shadow.querySelector<HTMLElement>("#hekate-record-feedback")!;
+  const setCount = (value: number) => { count.textContent = `${value} paso${value === 1 ? "" : "s"}`; };
+  setCount(initialCount);
+  window.__hekateRecorder = { setCount };
+
+  const send = (step: DraftRecipeStep) => {
+    void chrome.runtime.sendMessage({ type: "rec:upsert", step }).then((response: { ok?: boolean; count?: number } | undefined) => {
+      if (response?.ok && typeof response.count === "number") setCount(response.count);
+      else if (response && !response.ok) feedback.textContent = "La grabación terminó en otra ventana.";
+    }).catch(() => { feedback.textContent = "No se pudo guardar el paso; reabre el popup de HEKATE."; });
+  };
 
   const onClick = (event: MouseEvent) => {
-    const raw = event.target;
-    if (!raw || !("nodeType" in raw) || (raw as Node).nodeType !== Node.ELEMENT_NODE) return;
-    const target = (raw as Element).closest<HTMLElement>("button, a, [role=button], [role=tab], input[type=submit], input[type=button]");
+    const path = event.composedPath();
+    if (path.includes(host)) return;
+    const origin = path[0];
+    if (!(origin instanceof Element)) return;
+    const target = origin.closest<HTMLElement>(CLICKABLE);
     if (!target) return;
-    if (isFinalControl(target)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      feedback.textContent = `Botón final detectado y excluido: ${visibleText(target) || "Guardar"}.`;
-      return;
-    }
-    steps.push(stepFor(target, "click"));
-    renderCount();
+    const forcedPause = isSaveControl(target);
+    const pause = forcedPause || isSubmitControl(target);
+    // El clic sigue su curso: el portal guarda la sección con el paciente de prueba.
+    send({ ...stepFor(target, pause ? "checkpoint" : "click"), ...(forcedPause ? { forcedPause } : {}) });
+    if (pause) feedback.textContent = `«${controlText(target) || "Guardar"}» quedó como pausa: al reproducir lo pulsas tú.`;
   };
 
   const onValue = (event: Event) => {
-    const target = event.target;
-    if (!isField(target) || (target.tagName === "INPUT" && ["submit", "button", "hidden"].includes(target.type))) return;
-    if (target.tagName === "INPUT" && target.type === "radio" && !(target as HTMLInputElement).checked) return;
-    const recordedValue = target.tagName === "INPUT" && target.type === "checkbox" ? (target as HTMLInputElement).checked : target.value;
+    const target = event.composedPath()[0] ?? event.target;
+    if (!isField(target) || (isTag(target, "INPUT") && ["submit", "button", "hidden", "image", "reset"].includes((target as HTMLInputElement).type))) return;
+    if (isTag(target, "INPUT") && (target as HTMLInputElement).type === "radio" && !(target as HTMLInputElement).checked) return;
+    const recordedValue = isTag(target, "INPUT") && (target as HTMLInputElement).type === "checkbox" ? (target as HTMLInputElement).checked : target.value;
     const existing = fields.get(target);
-    if (existing) existing.recordedValue = recordedValue;
-    else {
-      const step = { ...stepFor(target, "set"), recordedValue };
-      steps.push(step);
-      fields.set(target, step);
-    }
-    renderCount();
+    const step = existing ? { ...existing, recordedValue } : { ...stepFor(target, "set"), recordedValue };
+    fields.set(target, step);
+    send(step);
   };
 
   attach(document);
-  shadow.querySelector("#hekate-record-cancel")!.addEventListener("click", close);
-  shadow.querySelector("#hekate-record-stop")!.addEventListener("click", review);
+  shadow.querySelector("#hekate-record-cancel")!.addEventListener("click", () => {
+    void chrome.runtime.sendMessage({ type: "rec:clear" });
+    close();
+  });
+  shadow.querySelector("#hekate-record-stop")!.addEventListener("click", () => void review());
 
   function attach(current: Document): void {
     if (documents.has(current)) return;
@@ -76,15 +94,14 @@ export function startRecording(): { ok: boolean; message: string } {
   }
 
   function attachFrames(current: Document): void {
-    for (const frame of Array.from(current.querySelectorAll("iframe"))) {
-      try {
-        if (frame.contentDocument) attach(frame.contentDocument);
-        frame.addEventListener("load", () => {
-          try { if (frame.contentDocument) attach(frame.contentDocument); } catch { /* Requires explicit cross-origin access. */ }
-        }, { once: true });
-      } catch {
-        // Cross-origin frames are intentionally outside the activeTab scope.
-      }
+    for (const frame of Array.from(current.querySelectorAll<HTMLIFrameElement | HTMLFrameElement>("iframe, frame"))) {
+      if (frame.dataset.hekateWatched) continue;
+      frame.dataset.hekateWatched = "1";
+      const tryAttach = () => {
+        try { if (frame.contentDocument) attach(frame.contentDocument); } catch { /* Marco de otro origen: requiere permiso explícito. */ }
+      };
+      tryAttach();
+      frame.addEventListener("load", tryAttach);
     }
   }
 
@@ -97,69 +114,81 @@ export function startRecording(): { ok: boolean; message: string } {
     for (const observer of observers) observer.disconnect();
   }
 
-  function review(): void {
+  async function review(): Promise<void> {
+    const response = await chrome.runtime.sendMessage({ type: "rec:get" }) as { steps?: DraftRecipeStep[] };
+    const steps = response.steps ?? [];
     if (!steps.length) {
       feedback.textContent = "Realiza al menos una acción antes de terminar.";
       return;
     }
     detach();
+    host.style.cssText = "position:fixed;inset:0 0 auto auto;z-index:2147483647";
     shadow.innerHTML = reviewPanel();
     const slots = shadow.querySelector<HTMLElement>("#hekate-slots")!;
-    const valueSteps = steps.filter((step) => step.action === "set");
-    valueSteps.forEach((step, index) => slots.append(slotRow(step, index)));
-    shadow.querySelector("#hekate-review-cancel")!.addEventListener("click", close);
-    shadow.querySelector("#hekate-recipe-save")!.addEventListener("click", () => void save(valueSteps));
+    const clicks = shadow.querySelector<HTMLElement>("#hekate-clicks")!;
+    steps.forEach((step, index) => {
+      if (step.action === "set") slots.append(slotRow(step, index));
+      else clicks.append(clickRow(step, index));
+    });
+    if (!clicks.children.length) clicks.innerHTML = "<p>Sin clics grabados.</p>";
+    shadow.querySelector("#hekate-review-cancel")!.addEventListener("click", () => {
+      void chrome.runtime.sendMessage({ type: "rec:clear" });
+      close();
+    });
+    shadow.querySelector("#hekate-recipe-save")!.addEventListener("click", () => void save(steps));
   }
 
-  async function save(valueSteps: DraftRecipeStep[]): Promise<void> {
+  async function save(steps: DraftRecipeStep[]): Promise<void> {
     const name = shadow.querySelector<HTMLInputElement>("#hekate-recipe-name")!.value.trim();
     const saveFeedback = shadow.querySelector<HTMLElement>("#hekate-review-feedback")!;
     if (!name) {
       saveFeedback.textContent = "Escribe el nombre del escenario.";
       return;
     }
-    const sources = new Map(valueSteps.map((step, index) => [step.id, sourceFromRow(index, step)]));
-    const persisted: RecipeStep[] = steps.map(({ recordedValue: _recordedValue, ...step }) => step.action === "set" ? { ...step, source: sources.get(step.id)! } : step);
-    const now = Date.now();
-    await saveRecipe({
-      version: RECIPE_VERSION,
-      id: `recipe-${randomId()}`,
-      name,
-      portal: { origin: location.origin, path: location.pathname || "/" },
-      steps: persisted,
-      timeoutMs: 10_000,
-      isDefault: shadow.querySelector<HTMLInputElement>("#hekate-recipe-default")!.checked,
-      createdAt: now,
-      updatedAt: now
+    const persisted: RecipeStep[] = steps.map((draft, index) => {
+      const { recordedValue: _value, forcedPause: _forced, ...step } = draft;
+      const row = shadow.querySelector<HTMLElement>(`[data-step="${index}"]`)!;
+      if (draft.action === "set") {
+        const transforms = transformsFromRow(row);
+        return { ...step, source: sourceFromRow(row, draft), ...(transforms.length ? { transforms } : {}) };
+      }
+      const pause = draft.forcedPause || row.querySelector<HTMLInputElement>("[data-pause]")!.checked;
+      return { ...step, action: pause ? "checkpoint" : "click" };
     });
+    const first = steps[0]!.page;
+    const now = Date.now();
+    try {
+      await saveRecipe({
+        version: RECIPE_VERSION,
+        id: `recipe-${randomId()}`,
+        name,
+        portal: { origin: first.origin, path: first.path },
+        steps: persisted,
+        timeoutMs: 15_000,
+        isDefault: shadow.querySelector<HTMLInputElement>("#hekate-recipe-default")!.checked,
+        createdAt: now,
+        updatedAt: now
+      });
+    } catch (error) {
+      saveFeedback.textContent = error instanceof Error ? error.message : "No fue posible guardar la receta.";
+      return;
+    }
+    await chrome.runtime.sendMessage({ type: "rec:clear" });
     close();
-  }
-
-  function sourceFromRow(index: number, step: DraftRecipeStep): ValueSource {
-    const row = shadow.querySelector<HTMLElement>(`[data-slot="${index}"]`)!;
-    const type = row.querySelector<HTMLSelectElement>("[data-source]")!.value;
-    if (type === "patient") return { type, key: row.querySelector<HTMLSelectElement>("[data-key]")!.value as LearnableFieldKey };
-    if (type === "fixed") return { type, value: step.recordedValue ?? "" };
-    return { type: "prompt" };
-  }
-
-  function renderCount(): void {
-    count.textContent = `${steps.length} paso${steps.length === 1 ? "" : "s"}`;
   }
 
   function close(): void {
     detach();
-    steps.splice(0);
     fields.clear();
     host.remove();
-    window.__hekateRecorderOpen = false;
+    delete window.__hekateRecorder;
   }
 
-  return { ok: true, message: "Grabación activa. Completa el recorrido con datos ficticios." };
+  return { ok: true, message: "Grabación activa. Completa el recorrido con el paciente de prueba." };
 }
 
-function stepFor(target: HTMLElement, action: "click" | "set"): DraftRecipeStep {
-  const frame = target.ownerDocument === document ? null : target.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | null;
+function stepFor(target: HTMLElement, action: "click" | "set" | "checkpoint"): DraftRecipeStep {
+  const frame = target.ownerDocument === document ? null : target.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | HTMLFrameElement | null;
   const heading = target.ownerDocument.querySelector("h1, [aria-current=page], [role=dialog] h2");
   return {
     id: randomId(),
@@ -167,26 +196,35 @@ function stepFor(target: HTMLElement, action: "click" | "set"): DraftRecipeStep 
     label: labelFor(target),
     selectors: selectorsForTarget(target),
     ...(frame ? { frameSelectors: selectorsForFrame(frame) } : {}),
-    page: { origin: location.origin, path: location.pathname || "/", ...(heading?.textContent?.trim() ? { screen: heading.textContent.trim() } : {}) }
+    page: { origin: location.origin, path: location.pathname || "/", ...(heading?.textContent?.trim() ? { screen: heading.textContent.trim().slice(0, 120) } : {}) }
   };
 }
 
 function labelFor(target: HTMLElement): string {
-  if (isField(target)) return target.labels?.[0]?.textContent?.trim() || target.getAttribute("aria-label") || target.getAttribute("name") || target.id || "Campo";
-  return visibleText(target) || target.getAttribute("title") || "Acción";
+  if (isField(target)) return target.labels?.[0]?.textContent?.trim() || target.getAttribute("aria-label") || target.getAttribute("title") || cellLabel(target) || target.getAttribute("name") || target.id || "Campo";
+  return controlText(target) || visibleText(target) || target.getAttribute("title") || "Acción";
 }
 
-function isFinalControl(target: HTMLElement): boolean {
-  return (target.tagName === "INPUT" || target.tagName === "BUTTON") && (target as HTMLInputElement | HTMLButtonElement).type === "submit";
+/** Portales con maquetación en tablas (WebForms): la etiqueta suele estar en la celda anterior. */
+function cellLabel(target: HTMLElement): string {
+  const cell = target.closest("td, th");
+  const previous = cell?.previousElementSibling;
+  const text = previous?.textContent?.trim().replace(/\s+/g, " ").replace(/[:*]+$/, "").trim() ?? "";
+  return text.length > 0 && text.length <= 80 ? text : "";
 }
 
-function isField(value: EventTarget | null): value is Field {
-  return value !== null && "tagName" in value && ["INPUT", "SELECT", "TEXTAREA"].includes((value as Element).tagName);
+function isTag(value: EventTarget, tag: string): boolean {
+  return "tagName" in value && String((value as Element).tagName).toUpperCase() === tag;
+}
+
+function isField(value: EventTarget | null | undefined): value is Field {
+  return Boolean(value) && "tagName" in (value as object) && FIELD_TAGS.includes(String((value as Element).tagName).toUpperCase());
 }
 
 function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   const row = document.createElement("article");
-  row.dataset.slot = String(index);
+  row.dataset.step = String(index);
+  row.dataset.slot = "";
   const title = document.createElement("strong");
   title.textContent = step.label;
   const preview = document.createElement("code");
@@ -196,26 +234,89 @@ function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   source.innerHTML = '<option value="patient">Dato del paciente</option><option value="fixed">Valor fijo del portal</option><option value="prompt">Preguntar al reproducir</option>';
   const key = document.createElement("select");
   key.dataset.key = "";
-  key.innerHTML = LEARNABLE_FIELDS.map((field) => `<option value="${field.key}">${field.label}</option>`).join("");
-  key.value = suggestedKey(step.label);
-  source.addEventListener("change", () => { key.hidden = source.value !== "patient"; });
-  row.append(title, preview, source, key);
+  key.innerHTML = PAYLOAD_FIELDS.map((field) => `<option value="${field.key}">${field.label}</option>`).join("");
+  const suggested = suggestedKey(step.label);
+  if (suggested) key.value = suggested;
+  else source.value = "prompt";
+  const extras = document.createElement("div");
+  extras.className = "extras";
+  extras.innerHTML = `<label class="check"><input data-upper type="checkbox" /> MAYÚSCULAS</label>
+    <label data-date-wrap>Formato de fecha<select data-date><option value="">Tal cual</option><option value="DD/MM/YYYY">DD/MM/AAAA</option><option value="YYYY-MM-DD">AAAA-MM-DD</option></select></label>
+    <fieldset data-sex-wrap><legend>Valor del portal para sexo</legend><input data-sex-female placeholder="Mujer (ej. F)" /><input data-sex-male placeholder="Hombre (ej. M)" /><input data-sex-other placeholder="Otro" /></fieldset>`;
+  const sync = () => {
+    const patient = source.value === "patient";
+    key.hidden = !patient;
+    extras.hidden = !patient;
+    extras.querySelector<HTMLElement>("[data-date-wrap]")!.hidden = key.value !== "fechaNacimiento";
+    extras.querySelector<HTMLElement>("[data-sex-wrap]")!.hidden = key.value !== "sexo";
+  };
+  source.addEventListener("change", sync);
+  key.addEventListener("change", sync);
+  sync();
+  row.append(title, preview, source, key, extras);
   return row;
 }
 
-function suggestedKey(label: string): LearnableFieldKey {
-  const normalized = label.toLocaleLowerCase("es-MX");
-  return LEARNABLE_FIELDS.find((field) => normalized.includes(field.label.toLocaleLowerCase("es-MX")))?.key ?? "nombreCompleto";
+function clickRow(step: DraftRecipeStep, index: number): HTMLElement {
+  const row = document.createElement("article");
+  row.dataset.step = String(index);
+  row.className = "click-row";
+  const title = document.createElement("strong");
+  title.textContent = `${step.action === "checkpoint" ? "⏸" : "▶"} ${step.label}`;
+  const label = document.createElement("label");
+  label.className = "check";
+  const pause = document.createElement("input");
+  pause.type = "checkbox";
+  pause.dataset.pause = "";
+  pause.checked = step.action === "checkpoint";
+  pause.disabled = Boolean(step.forcedPause);
+  label.append(pause, document.createTextNode(step.forcedPause ? " Pausa: lo pulsas tú (botón de guardar)" : " Pausa: lo pulsas tú"));
+  row.append(title, label);
+  return row;
+}
+
+function sourceFromRow(row: HTMLElement, step: DraftRecipeStep): ValueSource {
+  const type = row.querySelector<HTMLSelectElement>("[data-source]")!.value;
+  if (type === "patient") return { type, key: row.querySelector<HTMLSelectElement>("[data-key]")!.value as LearnableFieldKey };
+  if (type === "fixed") return { type, value: step.recordedValue ?? "" };
+  return { type: "prompt" };
+}
+
+function transformsFromRow(row: HTMLElement): TransformSpec[] {
+  if (row.querySelector<HTMLSelectElement>("[data-source]")!.value !== "patient") return [];
+  const key = row.querySelector<HTMLSelectElement>("[data-key]")!.value;
+  const transforms: TransformSpec[] = [];
+  const date = row.querySelector<HTMLSelectElement>("[data-date]")!.value;
+  if (key === "fechaNacimiento" && (date === "DD/MM/YYYY" || date === "YYYY-MM-DD")) transforms.push({ type: "date", format: date });
+  if (key === "sexo") {
+    const female = row.querySelector<HTMLInputElement>("[data-sex-female]")!.value.trim();
+    const male = row.querySelector<HTMLInputElement>("[data-sex-male]")!.value.trim();
+    const other = row.querySelector<HTMLInputElement>("[data-sex-other]")!.value.trim();
+    if (female || male) transforms.push({ type: "sex-map", female, male, other: other || female });
+  }
+  if (row.querySelector<HTMLInputElement>("[data-upper]")!.checked) transforms.push({ type: "uppercase" });
+  return transforms;
+}
+
+function suggestedKey(label: string): LearnableFieldKey | null {
+  const normalized = label.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es-MX");
+  const hints: Array<[RegExp, LearnableFieldKey]> = [
+    [/curp/, "curp"], [/nacimiento|f\.? ?nac/, "fechaNacimiento"], [/\bedad\b/, "edad"], [/sexo|genero/, "sexo"],
+    [/telefono|celular|tel\b/, "telefono"], [/\bcie\b|cie-?10/, "cie"], [/diagnostico/, "diagnostico"],
+    [/nota|evolucion|padecimiento|subjetivo|historia/, "notas"], [/resumen/, "resumen"],
+    [/apellido/, "apellidos"], [/nombre completo|paciente/, "nombreCompleto"], [/nombre/, "nombre"]
+  ];
+  return hints.find(([pattern]) => pattern.test(normalized))?.[1] ?? null;
 }
 
 function panel(): string {
-  return `${styles()}<aside><h1>Grabar recorrido</h1><p>Completa el portal una vez. Los valores permanecen solo en memoria hasta la revisión.</p><strong id="hekate-record-count">0 pasos</strong><p id="hekate-record-feedback" role="status"></p><div><button id="hekate-record-cancel" type="button">Cancelar</button><button id="hekate-record-stop" class="primary" type="button">Terminar y revisar</button></div></aside>`;
+  return `${styles()}<aside class="mini"><h1>Grabando recorrido</h1><p>Usa el paciente de prueba. Puedes guardar secciones y cambiar de página: la grabación continúa.</p><strong id="hekate-record-count">0 pasos</strong><p id="hekate-record-feedback" role="status"></p><div><button id="hekate-record-cancel" type="button">Cancelar</button><button id="hekate-record-stop" class="primary" type="button">Terminar y revisar</button></div></aside>`;
 }
 
 function reviewPanel(): string {
-  return `${styles()}<aside class="review"><h1>Asignar ranuras</h1><p>El valor visible se descartará al guardar. Usa “fijo” solo para catálogos constantes del portal.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Receta predeterminada para esta ruta</label><section id="hekate-slots"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar receta</button></div></aside>`;
+  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Receta predeterminada para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics y pausas</h2><p>⏸ = HEKATE se detiene y tú pulsas ese botón. Los botones de guardar siempre son pausa.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar receta</button></div></aside>`;
 }
 
 function styles(): string {
-  return `<style>*{box-sizing:border-box}aside{width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;margin:12px;padding:16px;border:1px solid #c7cbb5;border-radius:10px;color:#25291d;background:#fff;box-shadow:0 12px 32px #0003;font:14px/1.4 system-ui,sans-serif}h1{margin:0 0 6px;font-size:18px}p{color:#596044}label{display:grid;gap:5px;margin:10px 0;font-weight:700}input,select,button{min-height:38px;padding:7px 9px;border:1px solid #aeb39b;border-radius:6px;font:inherit}aside>div{display:flex;gap:8px}button{flex:1;cursor:pointer;font-weight:700;background:#f4f5ef}.primary{border-color:#718327;color:#fff;background:#718327}article{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 0;border-top:1px solid #ddd}article strong,article code{overflow:hidden;text-overflow:ellipsis}article select{grid-column:auto}.check{display:flex;align-items:center}.check input{min-height:auto;width:auto}</style>`;
+  return `<style>*{box-sizing:border-box}aside{width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;margin:0;padding:14px;border:1px solid #9fc3c9;border-radius:10px;color:#13323a;background:#fff;box-shadow:0 12px 32px #0003;font:14px/1.4 system-ui,sans-serif}aside.mini{width:min(320px,calc(100vw - 24px))}aside.review{margin:12px}h1{margin:0 0 6px;font-size:17px}h2{margin:14px 0 4px;font-size:15px}p{margin:4px 0;color:#41606a}label{display:grid;gap:4px;margin:8px 0;font-weight:700}input,select,button{min-height:36px;padding:6px 8px;border:1px solid #9fb4b9;border-radius:6px;font:inherit}aside>div{display:flex;gap:8px}button{flex:1;cursor:pointer;font-weight:700;background:#f2f7f7}.primary{border-color:#0d5266;color:#fff;background:#0d5266}article{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 0;border-top:1px solid #dde7e9}article strong,article code{overflow:hidden;text-overflow:ellipsis}.click-row{grid-template-columns:1fr}.extras{grid-column:1/-1;display:grid;gap:4px}.extras[hidden],[hidden]{display:none!important}fieldset{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;border:1px solid #dde7e9;border-radius:6px}legend{font-weight:700}.check{display:flex;align-items:center;gap:6px}.check input{min-height:auto;width:auto}</style>`;
 }

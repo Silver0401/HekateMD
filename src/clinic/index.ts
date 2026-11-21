@@ -18,6 +18,14 @@ document.querySelector("#open-options")!.addEventListener("click", () => chrome.
 window.addEventListener("afterprint", clearPrint);
 window.addEventListener("pagehide", clearClinicalMemory);
 
+// El background pide aquí el payload en cada pantalla del portal: nunca se guarda en almacenamiento.
+chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || typeof message !== "object" || message === null || (message as { type?: unknown }).type !== "clinic:payload") return false;
+  if (!detail) return false;
+  sendResponse({ ok: true, patientId: detail.patient.id, payload: patientPayload(detail) });
+  return false;
+});
+
 async function loadPatients(): Promise<void> {
   statusElement.textContent = "Consultando Cronos…";
   patientsElement.replaceChildren();
@@ -61,7 +69,6 @@ async function loadDetail(id: string, button: HTMLButtonElement): Promise<void> 
 async function renderDetail(value: HekatePatientDetail): Promise<void> {
   const connectors = (await listLearnedConnectors()).map(toPublicConnector);
   const recipes = await listRecipes();
-  await chrome.runtime.sendMessage({ type: "recipe:arm", payload: patientPayload(value) });
   const diagnoses = value.latestNote?.diagnoses.map((diagnosis) =>
     diagnosis.cie ? `${diagnosis.name} (${diagnosis.cie})` : diagnosis.name
   ).join(", ") ?? "Sin diagnósticos en la última nota";
@@ -127,11 +134,15 @@ async function fillPortal(target: string): Promise<void> {
 async function replayPortal(recipeId: string): Promise<void> {
   if (!detail || !recipeId) return;
   const feedback = detailElement.querySelector<HTMLParagraphElement>("#fill-feedback")!;
-  feedback.textContent = "Reproduciendo recorrido…";
-  const response = await chrome.runtime.sendMessage({ type: "recipe:replay", recipeId, payload: patientPayload(detail) });
-  feedback.textContent = response.ok
-    ? `${response.data.fieldsFilled} campos preparados. Revisa el overlay y guarda manualmente en el portal.`
-    : response.message ?? "No fue posible reproducir la receta.";
+  feedback.textContent = "Reproduciendo recorrido en el portal…";
+  const response = await chrome.runtime.sendMessage({ type: "replay:start", recipeId, payload: patientPayload(detail), patientId: detail.patient.id });
+  if (!response.ok) {
+    feedback.textContent = response.message ?? "No fue posible reproducir la receta.";
+    return;
+  }
+  feedback.textContent = response.data.status === "checkpoint"
+    ? `${response.data.fieldsFilled} campos listos. Ve al portal, revisa la sección y pulsa Guardar tú; HEKATE sigue en la pantalla siguiente. Deja esta pestaña abierta.`
+    : `${response.data.fieldsFilled} campos preparados. Revisa el portal y guarda manualmente.`;
 }
 
 function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
@@ -143,9 +154,22 @@ function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
     sexo: value.patient.sex,
     curp: value.patient.curp ?? "",
     telefono: value.patient.phone ?? "",
+    edad: ageFrom(value.patient.birthDate),
     diagnostico: value.latestNote?.diagnoses.map((item) => item.name).join(", ") ?? "",
-    notas: value.latestNote?.text ?? ""
+    cie: value.latestNote?.diagnoses.map((item) => item.cie).filter(Boolean).join(", ") ?? "",
+    notas: value.latestNote?.text ?? "",
+    resumen: value.latestNote?.summary ?? ""
   };
+}
+
+function ageFrom(birthDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate ?? "");
+  if (!match) return "";
+  const today = new Date();
+  let age = today.getFullYear() - Number(match[1]);
+  const beforeBirthday = today.getMonth() + 1 < Number(match[2]) || (today.getMonth() + 1 === Number(match[2]) && today.getDate() < Number(match[3]));
+  if (beforeBirthday) age -= 1;
+  return age >= 0 && age < 130 ? String(age) : "";
 }
 
 function printPrescription(value: HekatePatientDetail, prescriptionId: string): void {
@@ -173,7 +197,6 @@ function clearDetail(): void {
 }
 
 function clearClinicalMemory(): void {
-  void chrome.runtime.sendMessage({ type: "recipe:clear-payload" });
   patients = [];
   detail = null;
   patientsElement.replaceChildren();

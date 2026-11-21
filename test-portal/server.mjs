@@ -103,8 +103,45 @@ const backend = createServer(async (request, response) => {
   response.writeHead(404).end(JSON.stringify({ message: "Not found" }));
 });
 
+
+// Portal estilo ASP.NET WebForms (SOM_Plus): tablas, postback real y Guardar por sección.
+const legacyState = { saves: 0, datos: null, nota: null };
+const legacyShell = (title, body) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title><script>function __doPostBack(t){document.getElementById("__EVENTTARGET").value=t;document.forms[0].submit();}</script></head><body><table width="100%"><tr><td><h1>${title}</h1></td></tr><tr><td>${body}</td></tr></table></body></html>`;
+const legacyPages = {
+  "/legacy/datos.aspx": () => legacyShell("SOM Plus · Datos del paciente", `<form method="post" action="/legacy/datos.aspx" id="aspnetForm"><input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value=""><input type="hidden" name="__VIEWSTATE" value="mock"><table><tbody><tr><td>Nombre del paciente:</td><td><input type="text" name="ctl00$txtNombre" id="ctl00_txtNombre"></td></tr><tr><td>Sexo:</td><td><select name="ctl00$ddlSexo" id="ctl00_ddlSexo"><option value="">--</option><option value="F">Femenino</option><option value="M">Masculino</option></select></td></tr><tr><td>Fecha de nacimiento:</td><td><input type="text" name="ctl00$txtFechaNac" id="ctl00_txtFechaNac"></td></tr><tr><td colspan="2"><input type="submit" name="ctl00$btnGuardar" value="Guardar" id="ctl00_btnGuardar"></td></tr></tbody></table></form>`),
+  "/legacy/nota.aspx": () => legacyShell("SOM Plus · Nota médica", `<form method="post" action="/legacy/nota.aspx" id="aspnetForm"><input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value=""><table><tbody><tr><td>Nota de evolución:</td><td><textarea name="ctl00$txtNota" id="ctl00_txtNota" rows="6" cols="60"></textarea></td></tr><tr><td>CIE-10:</td><td><input type="text" name="ctl00$txtCie" id="ctl00_txtCie"></td></tr><tr><td colspan="2"><a id="ctl00_lnkGuardar" href="javascript:__doPostBack('ctl00$lnkGuardar')">Guardar nota</a></td></tr></tbody></table></form>`),
+  "/legacy/fin.aspx": () => legacyShell("SOM Plus · Consulta registrada", "<p id=\"legacy-done\">Consulta registrada.</p>")
+};
+
+async function legacy(request, response, pathname) {
+  if (pathname === "/legacy/state") {
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    response.end(JSON.stringify(legacyState));
+    return true;
+  }
+  if (pathname === "/legacy/reset" && request.method === "POST") {
+    Object.assign(legacyState, { saves: 0, datos: null, nota: null });
+    response.writeHead(204).end();
+    return true;
+  }
+  if (request.method === "POST" && (pathname === "/legacy/datos.aspx" || pathname === "/legacy/nota.aspx")) {
+    const fields = Object.fromEntries(new URLSearchParams(await readBody(request)));
+    legacyState.saves += 1;
+    if (pathname === "/legacy/datos.aspx") legacyState.datos = fields;
+    else legacyState.nota = fields;
+    response.writeHead(303, { Location: pathname === "/legacy/datos.aspx" ? "/legacy/nota.aspx" : "/legacy/fin.aspx" }).end();
+    return true;
+  }
+  const page = legacyPages[pathname];
+  if (!page) return false;
+  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(page());
+  return true;
+}
+
 createServer(async (request, response) => {
   const pathname = new URL(request.url ?? "/", `http://${request.headers.host}`).pathname;
+  if (pathname.startsWith("/legacy/") && await legacy(request, response, pathname)) return;
   const relative = pathname === "/iframe.html" || pathname === "/workflow-iframe.html" || pathname === "/app.js" || pathname === "/styles.css"
     ? pathname.slice(1)
     : pathname === "/emitter"
@@ -122,7 +159,7 @@ createServer(async (request, response) => {
   } catch {
     response.writeHead(404).end("Not found");
   }
-}).listen(port, "127.0.0.1", () => {
+}).listen(port, process.env.HOST || "127.0.0.1", () => {
   console.info(`Portal mock disponible en http://localhost:${port}/portal/patient`);
 });
 

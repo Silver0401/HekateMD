@@ -3,58 +3,119 @@ import { resolveFrame, resolveTarget } from "../connectors/selectors";
 import type { FieldFillResult } from "../connectors/types";
 import { applyTransforms, conditionMatches } from "../recipes/recipe";
 import type { Recipe, RecipeStep } from "../recipes/types";
+import { isSaveControl } from "../connectors/save-controls";
+import { randomId } from "../shared/random-id";
+import type { ReplayState, ReviewState, SegmentResult } from "../shared/session";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-type ReviewState = "direct" | "derived" | "missing";
 
-export interface ReplayOutcome {
-  fieldsFilled: number;
-  fields: FieldFillResult[];
-  undo: UndoEntry[];
+let unloading = false;
+addEventListener("beforeunload", () => { unloading = true; });
+addEventListener("pagehide", () => { unloading = true; });
+
+let activeRun: Promise<SegmentResult> | null = null;
+
+/**
+ * Ejecuta la receta desde `state.next` hasta una pausa de guardado, el final o
+ * una recarga del documento. El avance se reporta al background ANTES de cada
+ * acción: si el portal recarga (postback), la página nueva retoma en el paso
+ * siguiente. Varias llamadas concurrentes comparten la misma ejecución.
+ */
+export function runReplay(recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
+  if (!activeRun) activeRun = runSegment(recipe, state, payload).finally(() => { activeRun = null; });
+  return activeRun;
 }
 
-export async function replayRecipe(recipe: Recipe, payload: Record<string, unknown>): Promise<ReplayOutcome> {
-  const fields: FieldFillResult[] = [];
+async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
   const undo: UndoEntry[] = [];
-  const review: Array<{ label: string; state: ReviewState }> = [];
+  const review = { ...state.review };
+  const fields: Record<string, FieldFillResult> = { ...state.fields };
+  let filledHere = 0;
 
-  for (let index = 0; index < recipe.steps.length; index += 1) {
+  const progress = (message: { next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string }) =>
+    chrome.runtime.sendMessage({ type: "replay:progress", ...message }).catch(() => undefined);
+  const record = async (step: RecipeStep, status: ReviewState, fill: FieldFillResult["status"]) => {
+    review[step.id] = { label: step.label, state: status };
+    fields[step.id] = { key: step.label, status: fill };
+    await progress({ review: { [step.id]: review[step.id]! }, fields: { [step.id]: fields[step.id]! } });
+  };
+  const finishUndo = async () => {
+    const transactionId = randomId();
+    lastReplayUndo = { transactionId, entries: undo };
+    await progress({ transactionId });
+    return transactionId;
+  };
+
+  for (let index = state.next; index < recipe.steps.length; index += 1) {
+    if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
     const step = recipe.steps[index]!;
-    if (!conditionMatches(step.condition, payload)) continue;
+    if (!conditionMatches(step.condition, payload)) {
+      await progress({ next: index + 1 });
+      continue;
+    }
     let completed = false;
     while (!completed) {
       try {
+        if (step.action === "checkpoint") {
+          const root = await waitForRoot(step, recipe.timeoutMs);
+          const target = await waitForTarget(step, root, undefined, recipe.timeoutMs);
+          await progress({ next: index + 1 });
+          const transactionId = await finishUndo();
+          const isLast = recipe.steps.slice(index + 1).every((next) => !conditionMatches(next.condition, payload));
+          if (isLast) {
+            await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
+            showReview(recipe, review, false, step.label, target);
+            return { ok: true, status: "done", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
+          }
+          showCheckpoint(index, step, target, () => void runReplay(recipe, { ...state, next: index + 1, review, fields }, payload));
+          return { ok: true, status: "checkpoint", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
+        }
+
         const value = step.action === "set" ? valueFor(step, payload) : undefined;
         if (step.action === "set" && value === undefined) throw new Error("No hay un valor disponible para esta ranura.");
         const root = await waitForRoot(step, recipe.timeoutMs);
         const target = await waitForTarget(step, root, value, recipe.timeoutMs);
-        if (step.action === "click") click(target);
-        else setField(target, value, undo);
-        if (step.action === "set") {
-          fields.push({ key: step.label, status: "filled" });
-          review.push({ label: step.label, state: step.source?.type === "patient" && !step.transforms?.length ? "direct" : step.source?.type === "prompt" ? "missing" : "derived" });
+        if (step.action === "click" && isSaveControl(target)) {
+          throw new Error("Este botón guarda o envía el formulario: HEKATE no lo pulsa. Márcalo como pausa en la receta.");
+        }
+        await progress({ next: index + 1 });
+        if (step.action === "click") {
+          click(target);
+          await sleep(1_000);
+        } else {
+          setField(target, value, undo);
+          filledHere += 1;
+          await record(step, step.source?.type === "patient" && !step.transforms?.length ? "direct" : step.source?.type === "prompt" ? "missing" : "derived", "filled");
+          await sleep(isTag(target, "SELECT") || (target as HTMLInputElement).type === "checkbox" || (target as HTMLInputElement).type === "radio" ? 600 : 120);
         }
         completed = true;
       } catch (error) {
+        if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
+        await progress({ next: index });
         const choice = await showFailure(index, step, error instanceof Error ? error.message : "El paso falló.");
         if (choice === "abort") {
-          showReview(review, true);
-          throw new Error(`Reproducción abortada en “${step.label}”.`);
+          await chrome.runtime.sendMessage({ type: "replay:finish", aborted: true }).catch(() => undefined);
+          showReview(recipe, review, true);
+          return { ok: false, status: "aborted", message: `Reproducción abortada en “${step.label}”.` };
         }
         if (choice === "skip") {
-          if (step.action === "set") {
-            fields.push({ key: step.label, status: "not-found" });
-            review.push({ label: step.label, state: "missing" });
-          }
+          if (step.action === "set") await record(step, "missing", "not-found");
+          await progress({ next: index + 1 });
           completed = true;
         }
       }
     }
   }
 
-  showReview(review, false);
-  return { fieldsFilled: fields.filter((field) => field.status === "filled").length, fields, undo };
+  const transactionId = await finishUndo();
+  await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
+  showReview(recipe, review, false);
+  return { ok: true, status: "done", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
 }
+
+export let lastReplayUndo: { transactionId: string; entries: UndoEntry[] } | null = null;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function valueFor(step: RecipeStep, payload: Record<string, unknown>): unknown {
   let value: unknown;
@@ -84,7 +145,7 @@ async function waitForTarget(step: RecipeStep, root: Document, value: unknown, t
   return waitFor(() => {
     const target = resolveTarget(step.selectors, root);
     if (!target || !actionable(target)) return null;
-    if (step.action === "set" && target.tagName === "SELECT") {
+    if (step.action === "set" && isTag(target, "SELECT")) {
       const wanted = String(value);
       const option = Array.from((target as HTMLSelectElement).options).find((item) => item.value === wanted || normalize(item.text) === normalize(wanted));
       if (!option) return null;
@@ -128,7 +189,6 @@ function actionable(element: HTMLElement): boolean {
 }
 
 function click(element: HTMLElement): void {
-  if (isFinalControl(element)) throw new Error("HEKATE nunca pulsa el botón final de guardar o enviar.");
   const view = element.ownerDocument.defaultView!;
   const pointer = (type: string) => element.dispatchEvent(new view.PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
   const mouse = (type: string) => element.dispatchEvent(new view.MouseEvent(type, { bubbles: true, button: 0 }));
@@ -141,7 +201,7 @@ function click(element: HTMLElement): void {
 
 function setField(element: HTMLElement, rawValue: unknown, undo: UndoEntry[]): void {
   if (!isField(element)) throw new Error("El destino ya no es un campo compatible.");
-  if (element.tagName === "INPUT" && (element.type === "checkbox" || element.type === "radio")) {
+  if (isTag(element, "INPUT") && ((element as HTMLInputElement).type === "checkbox" || element.type === "radio")) {
     const input = element as HTMLInputElement;
     if (input.type === "radio") {
       const radio = findRadio(input, String(rawValue));
@@ -161,7 +221,7 @@ function setField(element: HTMLElement, rawValue: unknown, undo: UndoEntry[]): v
   }
 
   let value = String(rawValue);
-  if (element.tagName === "SELECT") {
+  if (isTag(element, "SELECT")) {
     const option = Array.from((element as HTMLSelectElement).options).find((item) => item.value === value || normalize(item.text) === normalize(value));
     if (!option) throw new Error("La opción del combo no está disponible.");
     value = option.value;
@@ -198,24 +258,63 @@ function showFailure(index: number, step: RecipeStep, reason: string): Promise<"
   }));
 }
 
-function showReview(items: Array<{ label: string; state: ReviewState }>, aborted: boolean): void {
+function showCheckpoint(index: number, step: RecipeStep, target: HTMLElement, onContinue: () => void): void {
+  document.querySelector("#hekate-replay-checkpoint")?.remove();
+  target.style.outline = "4px solid #59b99a";
+  target.scrollIntoView({ block: "center" });
+  const host = document.createElement("div");
+  host.id = "hekate-replay-checkpoint";
+  host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>Paso ${index + 1}: revisa y guarda</h1><p>HEKATE llenó esta sección. Revísala y pulsa <strong></strong> tú. Al cargar la pantalla siguiente HEKATE continúa solo.</p><button type="button" data-continue>Ya guardé y la pantalla no cambió</button><button type="button" data-stop>Terminar aquí</button></aside>`;
+  shadow.querySelector("strong")!.textContent = `«${step.label}»`;
+  const cleanup = () => { target.style.outline = ""; host.remove(); };
+  shadow.querySelector("[data-continue]")!.addEventListener("click", () => { cleanup(); onContinue(); });
+  shadow.querySelector("[data-stop]")!.addEventListener("click", () => {
+    cleanup();
+    void chrome.runtime.sendMessage({ type: "replay:finish", aborted: true });
+  });
+  document.documentElement.append(host);
+}
+
+function showReview(recipe: Recipe, review: ReplayState["review"], aborted: boolean, finalSave?: string, target?: HTMLElement): void {
   document.querySelector("#hekate-replay-review")?.remove();
   const host = document.createElement("div");
   host.id = "hekate-replay-review";
   host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   const labels = { direct: "Cronos", derived: "Transform/fijo", missing: "Faltante/preguntar" };
-  shadow.innerHTML = `<style>aside{width:min(360px,calc(100vw - 24px));max-height:70vh;overflow:auto;padding:16px;border:1px solid #bbb;border-radius:10px;background:#fff;box-shadow:0 12px 32px #0003;color:#282b21;font:14px/1.4 system-ui}h1{font-size:17px}ul{padding:0;list-style:none}li{margin:6px 0;padding-left:9px;border-left:4px solid}li[data-state=direct]{border-color:#398553}li[data-state=derived]{border-color:#c28622}li[data-state=missing]{border-color:#b83b31}button{width:100%;padding:8px}</style><aside><h1>${aborted ? "Reproducción interrumpida" : "Revisión antes de guardar"}</h1><p>HEKATE no pulsó el botón final del portal.</p><ul>${items.map((item) => `<li data-state="${item.state}">${escapeHtml(item.label)} · ${labels[item.state]}</li>`).join("")}</ul><button type="button">Cerrar revisión</button></aside>`;
-  shadow.querySelector("button")!.addEventListener("click", () => host.remove());
+  const items = recipe.steps.filter((step) => review[step.id]).map((step) => review[step.id]!);
+  shadow.innerHTML = `${panelStyles()}<aside><h1>${aborted ? "Reproducción interrumpida" : "Revisión antes de guardar"}</h1><p data-final></p><ul></ul><button type="button">Cerrar revisión</button></aside>`;
+  shadow.querySelector("[data-final]")!.textContent = finalSave ? `Revisa y pulsa «${finalSave}» tú. HEKATE no guarda.` : "HEKATE no pulsó ningún botón de guardar.";
+  const list = shadow.querySelector("ul")!;
+  for (const item of items) {
+    const li = document.createElement("li");
+    li.dataset.state = item.state;
+    li.textContent = `${item.label} · ${labels[item.state]}`;
+    list.append(li);
+  }
+  if (target) {
+    target.style.outline = "4px solid #59b99a";
+    target.scrollIntoView({ block: "center" });
+  }
+  shadow.querySelector("button")!.addEventListener("click", () => {
+    if (target) target.style.outline = "";
+    host.remove();
+  });
   document.documentElement.append(host);
 }
 
-function isFinalControl(element: HTMLElement): boolean {
-  return (element.tagName === "BUTTON" || element.tagName === "INPUT") && (element as HTMLButtonElement).type === "submit";
+function panelStyles(): string {
+  return "<style>aside{width:min(360px,calc(100vw - 24px));max-height:70vh;overflow:auto;padding:16px;border:1px solid #9fc3c9;border-radius:10px;background:#fff;box-shadow:0 12px 32px #0003;color:#13323a;font:14px/1.4 system-ui}h1{font-size:17px;margin:0 0 6px}ul{padding:0;list-style:none}li{margin:6px 0;padding-left:9px;border-left:4px solid}li[data-state=direct]{border-color:#398553}li[data-state=derived]{border-color:#c28622}li[data-state=missing]{border-color:#b83b31}button{width:100%;margin-top:6px;padding:8px;border:1px solid #9fb4b9;border-radius:6px;background:#f2f7f7;font:inherit;font-weight:700;cursor:pointer}</style>";
+}
+
+function isTag(element: Element, tag: string): boolean {
+  return element.tagName.toUpperCase() === tag;
 }
 
 function isField(element: HTMLElement): element is Field {
-  return ["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName);
+  return ["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName.toUpperCase());
 }
 
 function parseBoolean(value: unknown): boolean | null {
