@@ -248,7 +248,8 @@ test("graba y reproduce un portal WebForms multipágina con pausas de guardado",
   await slotRow(portal, "Fecha de nacimiento").locator("[data-date]").selectOption("DD/MM/YYYY");
   await assignSlot(portal, "Nota de evolución", "patient", "notas");
   await assignSlot(portal, "CIE-10", "patient", "cie");
-  await expect(portal.locator("#hekate-clicks input[data-pause]:checked")).toHaveCount(2);
+  // Botón imagen (asp:ImageButton) y enlace con solo ícono: pausas forzadas, no editables.
+  await expect(portal.locator("#hekate-clicks input[data-pause]:checked:disabled")).toHaveCount(2);
   await portal.locator("#hekate-recipe-name").fill("SOM consulta E2E");
   await portal.locator("#hekate-recipe-save").click();
   await expect(portal.locator("#hekate-recorder")).toHaveCount(0);

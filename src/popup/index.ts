@@ -23,6 +23,7 @@ let activeTab: chrome.tabs.Tab | undefined;
 let recordingActive = false;
 let replayActive = false;
 
+document.querySelector("#hekate-version")!.textContent = `v${chrome.runtime.getManifest().version}`;
 void refreshStatus();
 void renderRecipes();
 void renderSession();
