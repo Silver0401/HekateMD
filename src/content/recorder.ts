@@ -1,3 +1,4 @@
+import { randomId } from "../shared/random-id";
 import { LEARNABLE_FIELDS, type LearnableFieldKey } from "../connectors/field-keys";
 import { selectorsForFrame, selectorsForTarget, visibleText } from "../connectors/selectors";
 import { saveRecipe } from "../recipes/store";
@@ -122,7 +123,7 @@ export function startRecording(): { ok: boolean; message: string } {
     const now = Date.now();
     await saveRecipe({
       version: RECIPE_VERSION,
-      id: `recipe-${crypto.randomUUID()}`,
+      id: `recipe-${randomId()}`,
       name,
       portal: { origin: location.origin, path: location.pathname || "/" },
       steps: persisted,
@@ -161,7 +162,7 @@ function stepFor(target: HTMLElement, action: "click" | "set"): DraftRecipeStep 
   const frame = target.ownerDocument === document ? null : target.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | null;
   const heading = target.ownerDocument.querySelector("h1, [aria-current=page], [role=dialog] h2");
   return {
-    id: crypto.randomUUID(),
+    id: randomId(),
     action,
     label: labelFor(target),
     selectors: selectorsForTarget(target),

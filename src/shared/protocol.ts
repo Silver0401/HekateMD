@@ -1,3 +1,4 @@
+import { randomId } from "./random-id";
 import { isAppId, type AppId } from "../apps/registry";
 import type { PublicLearnedConnector } from "../connectors/learned-store";
 import type { FieldFillResult } from "../connectors/types";
@@ -41,7 +42,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function parseRouterRequest(input: unknown): ParseResult {
-  const requestId = isRecord(input) && typeof input.requestId === "string" ? input.requestId : crypto.randomUUID();
+  const requestId = isRecord(input) && typeof input.requestId === "string" ? input.requestId : randomId();
 
   if (!isRecord(input)) return { ok: false, requestId, message: "El mensaje debe ser un objeto." };
   if (input.version !== undefined && input.version !== PROTOCOL_VERSION) return { ok: false, requestId, message: "Versión de protocolo no compatible." };

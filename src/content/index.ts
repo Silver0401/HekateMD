@@ -1,3 +1,4 @@
+import { randomId } from "../shared/random-id";
 import { getConnector } from "../connectors/registry";
 import { fillLearnedConnector, restoreFields, type LearnedFillOutcome } from "../connectors/learned-fill";
 import { connectorMatchesUrl, type LearnedConnector } from "../connectors/learned-store";
@@ -75,7 +76,7 @@ if (!window.__hekateContentReady) {
     }
     if (isReplayMessage(message)) {
       void replayRecipe(message.recipe, message.payload).then(({ undo, ...result }) => {
-        const transactionId = crypto.randomUUID();
+        const transactionId = randomId();
         lastUndo = { transactionId, entries: undo };
         sendResponse({ ok: true, ...result, transactionId });
       }).catch((error) => sendResponse({ ok: false, message: error instanceof Error ? error.message : "La reproducción falló." }));
@@ -87,7 +88,7 @@ if (!window.__hekateContentReady) {
       if (message.connector) {
         if (!connectorMatchesUrl(message.connector, new URL(window.location.href))) throw new Error("El conector aprendido no corresponde a esta ruta.");
         const { undo, ...result } = fillLearnedConnector(message.connector, message.payload);
-        const transactionId = crypto.randomUUID();
+        const transactionId = randomId();
         lastUndo = { transactionId, entries: undo };
         sendResponse({ ok: true, ...result, transactionId });
         return false;

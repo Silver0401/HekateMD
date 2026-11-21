@@ -1,3 +1,4 @@
+import { randomId } from "../shared/random-id";
 import { LEARNABLE_FIELDS, type LearnableFieldKey } from "../connectors/field-keys";
 import { saveLearnedConnector, type LearnedField, type LearnedFieldType } from "../connectors/learned-store";
 import { selectorsForElement, selectorsForFrame } from "../connectors/selectors";
@@ -57,7 +58,7 @@ export function startLearning(): { ok: boolean; message: string } {
     }
     const now = Date.now();
     await saveLearnedConnector({
-      id: `learned-${crypto.randomUUID()}`,
+      id: `learned-${randomId()}`,
       name: nameInput.value.trim(),
       host: location.host,
       path: location.pathname || "/",
