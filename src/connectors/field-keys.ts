@@ -1,6 +1,8 @@
 export const LEARNABLE_FIELDS = [
   { key: "nombre", label: "Nombre" },
   { key: "apellidos", label: "Apellidos" },
+  { key: "apellidoPaterno", label: "Apellido paterno" },
+  { key: "apellidoMaterno", label: "Apellido materno" },
   { key: "nombreCompleto", label: "Nombre completo" },
   { key: "fechaNacimiento", label: "Fecha de nacimiento" },
   { key: "edad", label: "Edad (años)" },

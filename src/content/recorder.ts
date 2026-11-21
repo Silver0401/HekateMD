@@ -201,7 +201,8 @@ function stepFor(target: HTMLElement, action: "click" | "set" | "checkpoint"): D
 }
 
 function labelFor(target: HTMLElement): string {
-  if (isField(target)) return target.labels?.[0]?.textContent?.trim() || target.getAttribute("aria-label") || target.getAttribute("title") || cellLabel(target) || target.getAttribute("name") || target.id || "Campo";
+  const isButtonInput = isTag(target, "INPUT") && ["button", "submit", "image", "reset"].includes((target as HTMLInputElement).type);
+  if (isField(target) && !isButtonInput) return target.labels?.[0]?.textContent?.trim() || target.getAttribute("aria-label") || target.getAttribute("title") || cellLabel(target) || target.getAttribute("name") || target.id || "Campo";
   return controlText(target) || visibleText(target) || target.getAttribute("title") || "Acción";
 }
 
@@ -236,7 +237,8 @@ function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   key.dataset.key = "";
   key.innerHTML = PAYLOAD_FIELDS.map((field) => `<option value="${field.key}">${field.label}</option>`).join("");
   const suggested = suggestedKey(step.label);
-  if (suggested) key.value = suggested;
+  if (typeof step.recordedValue === "boolean") source.value = "fixed"; // casillas: respuesta fija del escenario
+  else if (suggested) key.value = suggested;
   else source.value = "prompt";
   const extras = document.createElement("div");
   extras.className = "extras";
@@ -304,7 +306,7 @@ function suggestedKey(label: string): LearnableFieldKey | null {
     [/curp/, "curp"], [/nacimiento|f\.? ?nac/, "fechaNacimiento"], [/\bedad\b/, "edad"], [/sexo|genero/, "sexo"],
     [/telefono|celular|tel\b/, "telefono"], [/\bcie\b|cie-?10/, "cie"], [/diagnostico/, "diagnostico"],
     [/nota|evolucion|padecimiento|subjetivo|historia/, "notas"], [/resumen/, "resumen"],
-    [/apellido/, "apellidos"], [/nombre completo|paciente/, "nombreCompleto"], [/nombre/, "nombre"]
+    [/paterno/, "apellidoPaterno"], [/materno/, "apellidoMaterno"], [/apellido/, "apellidos"], [/nombre completo|paciente/, "nombreCompleto"], [/nombre/, "nombre"]
   ];
   return hints.find(([pattern]) => pattern.test(normalized))?.[1] ?? null;
 }

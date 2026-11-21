@@ -67,14 +67,25 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
             showReview(recipe, review, false, step.label, target);
             return { ok: true, status: "done", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
           }
-          showCheckpoint(index, step, target, () => void runReplay(recipe, { ...state, next: index + 1, review, fields }, payload));
+          const following = recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
+          showCheckpoint(index, step, target, following, () => void runReplay(recipe, { ...state, next: index + 1, review, fields }, payload));
           return { ok: true, status: "checkpoint", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
         }
 
-        const value = step.action === "set" ? valueFor(step, payload) : undefined;
-        if (step.action === "set" && value === undefined) throw new Error("No hay un valor disponible para esta ranura.");
-        const root = await waitForRoot(step, recipe.timeoutMs);
-        const target = await waitForTarget(step, root, value, recipe.timeoutMs);
+        let value: unknown;
+        let target: HTMLElement;
+        if (step.action === "set" && step.source?.type === "prompt") {
+          // Primero el campo, para poder mostrar las opciones del combo al preguntar.
+          const root = await waitForRoot(step, recipe.timeoutMs);
+          target = await waitForTarget({ ...step, action: "click" }, root, undefined, recipe.timeoutMs);
+          value = askValue(step, target);
+          if (value === undefined) throw new Error("No se capturó un valor para esta ranura.");
+        } else {
+          value = step.action === "set" ? valueFor(step, payload) : undefined;
+          if (step.action === "set" && value === undefined) throw new Error("No hay un valor disponible para esta ranura.");
+          const root = await waitForRoot(step, recipe.timeoutMs);
+          target = await waitForTarget(step, root, value, recipe.timeoutMs);
+        }
         if (step.action === "click" && isSaveControl(target)) {
           throw new Error("Este botón guarda o envía el formulario: HEKATE no lo pulsa. Márcalo como pausa en la receta.");
         }
@@ -116,6 +127,18 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
 export let lastReplayUndo: { transactionId: string; entries: UndoEntry[] } | null = null;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function askValue(step: RecipeStep, target: HTMLElement): unknown {
+  let hint = "";
+  if (isTag(target, "SELECT")) {
+    const options = Array.from((target as HTMLSelectElement).options).filter((option) => option.value).map((option) => option.text.trim());
+    hint = `\nOpciones: ${options.join(" · ")}`;
+  } else if (isTag(target, "INPUT") && ["checkbox", "radio"].includes((target as HTMLInputElement).type)) {
+    hint = "\nEscribe sí o no";
+  }
+  const answer = window.prompt(`Valor para ${step.label}${hint}`);
+  return answer === null || answer.trim() === "" ? undefined : applyTransforms(answer.trim(), step.transforms);
+}
 
 function valueFor(step: RecipeStep, payload: Record<string, unknown>): unknown {
   let value: unknown;
@@ -258,7 +281,24 @@ function showFailure(index: number, step: RecipeStep, reason: string): Promise<"
   }));
 }
 
-function showCheckpoint(index: number, step: RecipeStep, target: HTMLElement, onContinue: () => void): void {
+/** ¿El elemento del paso está en la página y se puede usar? (sin esperar) */
+function stepReady(step: RecipeStep | undefined): boolean {
+  if (!step) return false;
+  try {
+    let root: Document = document;
+    if (step.frameSelectors) {
+      const frame = resolveFrame(step.frameSelectors);
+      if (!frame?.contentDocument) return false;
+      root = frame.contentDocument;
+    }
+    const element = resolveTarget(step.selectors, root);
+    return Boolean(element && actionable(element));
+  } catch {
+    return false;
+  }
+}
+
+function showCheckpoint(index: number, step: RecipeStep, target: HTMLElement, following: RecipeStep | undefined, onContinue: () => void): void {
   document.querySelector("#hekate-replay-checkpoint")?.remove();
   target.style.outline = "4px solid #59b99a";
   target.scrollIntoView({ block: "center" });
@@ -266,10 +306,24 @@ function showCheckpoint(index: number, step: RecipeStep, target: HTMLElement, on
   host.id = "hekate-replay-checkpoint";
   host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>Paso ${index + 1}: revisa y guarda</h1><p>HEKATE llenó esta sección. Revísala y pulsa <strong></strong> tú. Al cargar la pantalla siguiente HEKATE continúa solo.</p><button type="button" data-continue>Ya guardé y la pantalla no cambió</button><button type="button" data-stop>Terminar aquí</button></aside>`;
+  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>Paso ${index + 1}: revisa y guarda</h1><p>HEKATE llenó esta sección. Revísala y pulsa <strong></strong> tú. HEKATE continúa sola en la pantalla o el modal siguiente.</p><button type="button" data-continue>Ya guardé y la pantalla no cambió</button><button type="button" data-stop>Terminar aquí</button></aside>`;
   shadow.querySelector("strong")!.textContent = `«${step.label}»`;
-  const cleanup = () => { target.style.outline = ""; host.remove(); };
-  shadow.querySelector("[data-continue]")!.addEventListener("click", () => { cleanup(); onContinue(); });
+  let continued = false;
+  const proceed = () => { if (continued) return; continued = true; cleanup(); onContinue(); };
+  // Si tras el clic del usuario APARECE el siguiente campo (p. ej. un modal) sin recargar, HEKATE sigue sola.
+  // Si ya estaba visible antes (secciones con los mismos IDs), espera a la página nueva: nunca escribe en la vieja.
+  const followingWasReady = stepReady(following);
+  const onTargetClick = () => {
+    if (followingWasReady) return;
+    const started = Date.now();
+    const poll = setInterval(() => {
+      if (unloading || continued || Date.now() - started > 20_000) { clearInterval(poll); return; }
+      if (stepReady(following)) { clearInterval(poll); proceed(); }
+    }, 300);
+  };
+  target.addEventListener("click", onTargetClick, { capture: true, once: true });
+  const cleanup = () => { target.style.outline = ""; target.removeEventListener("click", onTargetClick, { capture: true }); host.remove(); };
+  shadow.querySelector("[data-continue]")!.addEventListener("click", proceed);
   shadow.querySelector("[data-stop]")!.addEventListener("click", () => {
     cleanup();
     void chrome.runtime.sendMessage({ type: "replay:finish", aborted: true });
@@ -319,8 +373,9 @@ function isField(element: HTMLElement): element is Field {
 
 function parseBoolean(value: unknown): boolean | null {
   if (typeof value === "boolean") return value;
-  if (value === 1 || value === "1" || value === "true") return true;
-  if (value === 0 || value === "0" || value === "false") return false;
+  const text = typeof value === "string" ? value.trim().toLocaleLowerCase("es-MX") : value;
+  if (text === 1 || text === "1" || text === "true" || text === "sí" || text === "si" || text === "x") return true;
+  if (text === 0 || text === "0" || text === "false" || text === "no") return false;
   return null;
 }
 

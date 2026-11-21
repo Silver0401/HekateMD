@@ -149,6 +149,8 @@ function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
   return {
     nombre: value.patient.names,
     apellidos: [value.patient.middleName, value.patient.lastName].filter(Boolean).join(" "),
+    apellidoPaterno: value.patient.middleName ?? "",
+    apellidoMaterno: value.patient.lastName ?? "",
     nombreCompleto: value.patient.fullName,
     fechaNacimiento: value.patient.birthDate,
     sexo: value.patient.sex,
