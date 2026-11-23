@@ -55,7 +55,7 @@
         "default": "Alt+Shift+H",
         "mac": "MacCtrl+Shift+H"
       },
-      "description": "Reproducir la receta predeterminada de la pestaña activa"
+      "description": "Reproducir el recorrido predeterminado de la pestaña activa"
     }
   },
   "options_page": "options/index.html"

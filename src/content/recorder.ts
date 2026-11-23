@@ -170,7 +170,7 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
         updatedAt: now
       });
     } catch (error) {
-      saveFeedback.textContent = error instanceof Error ? error.message : "No fue posible guardar la receta.";
+      saveFeedback.textContent = error instanceof Error ? error.message : "No fue posible guardar el recorrido.";
       return;
     }
     await chrome.runtime.sendMessage({ type: "rec:clear" });
@@ -316,7 +316,7 @@ function panel(): string {
 }
 
 function reviewPanel(): string {
-  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Receta predeterminada para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics y pausas</h2><p>⏸ = HEKATE se detiene y tú pulsas ese botón. Los botones de guardar siempre son pausa.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar receta</button></div></aside>`;
+  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics y pausas</h2><p>⏸ = HEKATE se detiene y tú pulsas ese botón. Los botones de guardar siempre son pausa.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
 }
 
 function styles(): string {

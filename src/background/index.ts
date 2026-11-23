@@ -267,10 +267,10 @@ async function sendToTab(tabId: number, payload: unknown): Promise<any> {
 
 async function startReplay(recipeId: string, payload?: Record<string, unknown>, patientId?: string, tabId?: number): Promise<unknown> {
   const recipe = await getRecipe(recipeId);
-  if (!recipe) return { ok: false, message: "No se encontró la receta." };
+  if (!recipe) return { ok: false, message: "No se encontró el recorrido." };
   const tab = tabId === undefined ? await findRecipeTab(recipe) : await chrome.tabs.get(tabId);
   if (!tab?.id || !tab.url || !recipeMatchesUrl(recipe, new URL(tab.url))) {
-    return { ok: false, message: "Abre en el portal la pantalla donde empieza la receta. Si el portal no está activado, abre también el popup de HEKATE sobre esa pestaña." };
+    return { ok: false, message: "Abre en el portal la pantalla donde empieza el recorrido. Si el portal no está activado, abre también el popup de HEKATE sobre esa pestaña." };
   }
   const data = payload && patientId ? { payload, patientId } : await clinicPayload();
   if (!data) return { ok: false, message: "Abre «Pacientes de Cronos» y selecciona al paciente antes de reproducir." };
@@ -288,7 +288,7 @@ async function resumeReplay(tabId: number): Promise<unknown> {
 
 async function runOnTab(tabId: number, recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<unknown> {
   const result = await sendToTab(tabId, { type: "replay:run", recipe, state, payload }) as SegmentResult;
-  if (!result?.ok) return { ok: false, message: result?.message ?? "No fue posible reproducir la receta." };
+  if (!result?.ok) return { ok: false, message: result?.message ?? "No fue posible reproducir el recorrido." };
   return { ok: true, data: { status: result.status, fieldsFilled: result.fieldsFilled ?? 0 } };
 }
 

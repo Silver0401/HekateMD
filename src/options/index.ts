@@ -186,7 +186,7 @@ async function importConnectors(event: Event): Promise<void> {
 async function renderRecipes(): Promise<void> {
   const recipes = await listRecipes();
   if (!recipes.length) {
-    recipesContainer.innerHTML = '<p class="empty-state">Todavía no hay recetas grabadas.</p>';
+    recipesContainer.innerHTML = '<p class="empty-state">Todavía no hay recorridos grabados.</p>';
     return;
   }
   recipesContainer.replaceChildren(...recipes.map(recipeRow));
@@ -202,16 +202,16 @@ function recipeRow(recipe: Recipe): HTMLElement {
   location.textContent = `${recipe.portal.origin}${recipe.portal.path} · v${recipe.version} · ${recipe.steps.length} pasos · ${recipe.steps.filter((step) => step.action === "checkpoint").length} pausas de guardado`;
   info.append(title, location);
   row.append(info, connectorButton("Borrar", async () => {
-    if (!confirm(`¿Borrar la receta ${recipe.name}?`)) return;
+    if (!confirm(`¿Borrar el recorrido ${recipe.name}?`)) return;
     await removeRecipe(recipe.id);
-    feedback.textContent = "Receta eliminada.";
+    feedback.textContent = "Recorrido eliminado.";
     await renderRecipes();
   }));
   return row;
 }
 
 async function exportRecipes(): Promise<void> {
-  downloadJson(await listRecipes(), "hekate-recetas.json");
+  downloadJson(await listRecipes(), "hekate-recorridos.json");
 }
 
 async function importRecipeFile(event: Event): Promise<void> {
@@ -220,7 +220,7 @@ async function importRecipeFile(event: Event): Promise<void> {
   if (!file) return;
   try {
     const count = await importRecipes(JSON.parse(await file.text()));
-    feedback.textContent = `${count} recetas importadas.`;
+    feedback.textContent = `${count} recorridos importados.`;
     await renderRecipes();
   } catch (error) {
     showError(error);

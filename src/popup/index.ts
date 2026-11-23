@@ -179,7 +179,7 @@ async function renderRecipes(): Promise<void> {
     option.value = recipe.id;
     option.textContent = `${new URL(recipe.portal.origin).host} · ${recipe.name}`;
     return option;
-  }) : [new Option("Sin recetas guardadas", "")]));
+  }) : [new Option("Sin recorridos guardados", "")]));
   replayButton.disabled = !recipeSelect.value && !replayActive;
 }
 

@@ -88,7 +88,7 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
           target = await waitForTarget(step, root, value, recipe.timeoutMs);
         }
         if (step.action === "click" && isSaveControl(target)) {
-          throw new Error("Este botón guarda o envía el formulario: HEKATE no lo pulsa. Márcalo como pausa en la receta.");
+          throw new Error("Este botón guarda o envía el formulario: HEKATE no lo pulsa. Márcalo como pausa en el recorrido.");
         }
         await progress({ next: index + 1 });
         if (step.action === "click") {
@@ -175,7 +175,7 @@ async function waitForTarget(step: RecipeStep, root: Document, value: unknown, t
     const found = resolveTarget(step.selectors, root);
     if (step.action === "set" && found && isTag(found, "SELECT")) {
       const options = Array.from((found as HTMLSelectElement).options).filter((option) => option.value).map((option) => option.text.trim());
-      throw new Error(`El combo no tiene una opción para «${String(value)}». Opciones: ${options.join(" · ")}. Ajusta el mapeo en la receta o elige «Preguntar al reproducir».`);
+      throw new Error(`El combo no tiene una opción para «${String(value)}». Opciones: ${options.join(" · ")}. Ajusta el mapeo en el recorrido o elige «Preguntar al reproducir».`);
     }
     throw error;
   });

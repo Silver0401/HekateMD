@@ -137,7 +137,7 @@ async function replayPortal(recipeId: string): Promise<void> {
   feedback.textContent = "Reproduciendo recorrido en el portal…";
   const response = await chrome.runtime.sendMessage({ type: "replay:start", recipeId, payload: patientPayload(detail), patientId: detail.patient.id });
   if (!response.ok) {
-    feedback.textContent = response.message ?? "No fue posible reproducir la receta.";
+    feedback.textContent = response.message ?? "No fue posible reproducir el recorrido.";
     return;
   }
   feedback.textContent = response.data.status === "checkpoint"

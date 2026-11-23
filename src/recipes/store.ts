@@ -13,7 +13,7 @@ export async function getRecipe(id: string): Promise<Recipe | null> {
 }
 
 export async function saveRecipe(recipe: Recipe): Promise<void> {
-  if (!isRecipe(recipe)) throw new Error("La receta no es válida.");
+  if (!isRecipe(recipe)) throw new Error("El recorrido no es válido.");
   const recipes = await listRecipes();
   const next = recipes.filter((item) => item.id !== recipe.id).map((item) => recipe.isDefault && item.portal.origin === recipe.portal.origin && item.portal.path === recipe.portal.path ? { ...item, isDefault: false } : item);
   await chrome.storage.local.set({ [STORAGE_KEY]: [...next, recipe] });
@@ -24,7 +24,7 @@ export async function removeRecipe(id: string): Promise<void> {
 }
 
 export async function importRecipes(value: unknown): Promise<number> {
-  if (!Array.isArray(value) || !value.every(isRecipe)) throw new Error("El JSON no contiene recetas válidas.");
+  if (!Array.isArray(value) || !value.every(isRecipe)) throw new Error("El JSON no contiene recorridos válidos.");
   const current = await listRecipes();
   const ids = new Set(value.map((recipe) => recipe.id));
   await chrome.storage.local.set({ [STORAGE_KEY]: [...current.filter((recipe) => !ids.has(recipe.id)), ...value] });
