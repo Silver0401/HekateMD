@@ -67,7 +67,9 @@ app.post("/api/reiniciar", (req, res) => {
 app.listen(PORT, HOST, () => {
   const lan = Object.values(os.networkInterfaces()).flat().find((item) => item && item.family === "IPv4" && !item.internal)?.address;
   console.info(`HekateTester listo:\n  local: http://localhost:${PORT}${BASE}/Inicio.aspx`);
-  if (lan) console.info(`  LAN (http no seguro, como SOM_Plus): http://${lan}:${PORT}${BASE}/Inicio.aspx`);
+  const local = `${os.hostname().replace(/\.local$/, "")}.local`;
+  console.info(`  Recomendada (no cambia entre redes, http no seguro como SOM_Plus): http://${local}:${PORT}${BASE}/Inicio.aspx`);
+  if (lan) console.info(`  LAN (cambia con la red): http://${lan}:${PORT}${BASE}/Inicio.aspx`);
 });
 
 /* ---------- Render ---------- */

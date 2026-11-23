@@ -18,7 +18,7 @@ npm install        # solo la primera vez
 npm start          # imprime la URL local y la de LAN
 ```
 
-Abre la URL **LAN** (`http://192.168.x.x:4000/...`), no `localhost`: así la página es un contexto no seguro, igual que `http://10.0.1.140`.
+Abre la URL **recomendada** (`http://<tu-mac>.local:4000/...`), no `localhost`: así la página es un contexto no seguro, igual que `http://10.0.1.140`, y la dirección no cambia al cambiar de red. Los recorridos y el permiso «Activar en este portal» se guardan por dirección exacta: si usas la IP de LAN y cambias de red, hay que activar y grabar de nuevo.
 
 - `GET /api/estado`: datos que recibió el portal por paciente (para comparar con lo que llenó HEKATE).
 - `POST /api/reiniciar?pac=1`: reinicia el paciente (también hay botón en Inicio).
