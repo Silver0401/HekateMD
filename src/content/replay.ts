@@ -4,6 +4,7 @@ import type { FieldFillResult } from "../connectors/types";
 import { applyTransforms, conditionMatches } from "../recipes/recipe";
 import type { Recipe, RecipeStep } from "../recipes/types";
 import { isSaveControl } from "../connectors/save-controls";
+import { matchOption } from "../recipes/options";
 import { randomId } from "../shared/random-id";
 import type { ReplayState, ReviewState, SegmentResult } from "../shared/session";
 
@@ -168,13 +169,16 @@ async function waitForTarget(step: RecipeStep, root: Document, value: unknown, t
   return waitFor(() => {
     const target = resolveTarget(step.selectors, root);
     if (!target || !actionable(target)) return null;
-    if (step.action === "set" && isTag(target, "SELECT")) {
-      const wanted = String(value);
-      const option = Array.from((target as HTMLSelectElement).options).find((item) => item.value === wanted || normalize(item.text) === normalize(wanted));
-      if (!option) return null;
-    }
+    if (step.action === "set" && isTag(target, "SELECT") && !matchOption(Array.from((target as HTMLSelectElement).options), String(value))) return null;
     return target;
-  }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.");
+  }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.").catch((error: Error) => {
+    const found = resolveTarget(step.selectors, root);
+    if (step.action === "set" && found && isTag(found, "SELECT")) {
+      const options = Array.from((found as HTMLSelectElement).options).filter((option) => option.value).map((option) => option.text.trim());
+      throw new Error(`El combo no tiene una opción para «${String(value)}». Opciones: ${options.join(" · ")}. Ajusta el mapeo en la receta o elige «Preguntar al reproducir».`);
+    }
+    throw error;
+  });
 }
 
 function waitFor<T>(find: () => T | null, root: Document, timeoutMs: number, message: string): Promise<T> {
@@ -245,7 +249,7 @@ function setField(element: HTMLElement, rawValue: unknown, undo: UndoEntry[]): v
 
   let value = String(rawValue);
   if (isTag(element, "SELECT")) {
-    const option = Array.from((element as HTMLSelectElement).options).find((item) => item.value === value || normalize(item.text) === normalize(value));
+    const option = matchOption(Array.from((element as HTMLSelectElement).options), value);
     if (!option) throw new Error("La opción del combo no está disponible.");
     value = option.value;
   }
@@ -258,7 +262,7 @@ function setField(element: HTMLElement, rawValue: unknown, undo: UndoEntry[]): v
 
 function findRadio(field: HTMLInputElement, value: string): HTMLInputElement | null {
   const radios = field.name ? Array.from(field.ownerDocument.querySelectorAll<HTMLInputElement>(`input[type=radio][name="${escapeAttribute(field.name)}"]`)) : [field];
-  return radios.find((radio) => radio.value === value || normalize(radio.labels?.[0]?.textContent ?? "") === normalize(value)) ?? null;
+  return matchOption(radios.map((radio) => ({ radio, value: radio.value, text: radio.labels?.[0]?.textContent ?? "" })), value)?.radio ?? null;
 }
 
 function showFailure(index: number, step: RecipeStep, reason: string): Promise<"retry" | "skip" | "abort"> {

@@ -1,3 +1,4 @@
+import { sexGroup } from "./options";
 import { isLearnableFieldKey } from "../connectors/field-keys";
 import type { SelectorRef } from "../connectors/selectors";
 import { RECIPE_VERSION, type Recipe, type StepCondition, type Transform, type TransformSpec } from "./types";
@@ -6,9 +7,9 @@ export const defaultTransform: Transform = {
   apply(value, spec) {
     if (spec.type === "uppercase") return String(value).toLocaleUpperCase("es-MX");
     if (spec.type === "sex-map") {
-      const normalized = String(value).trim().toLocaleLowerCase("es-MX");
-      if (["f", "female", "femenino", "mujer"].includes(normalized)) return spec.female;
-      if (["m", "male", "masculino", "hombre"].includes(normalized)) return spec.male;
+      const group = sexGroup(String(value));
+      if (group === "female") return spec.female;
+      if (group === "male") return spec.male;
       return spec.other;
     }
     if (spec.type === "name-part") {
