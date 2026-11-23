@@ -23,3 +23,6 @@ coverage/
 # Editores
 .vscode/
 .idea/
+
+# URL del relay de Apps Script inyectada en el build (no va al repo público)
+hekate.local.json

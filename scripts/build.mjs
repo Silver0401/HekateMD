@@ -37,6 +37,21 @@ if (store) {
   );
 }
 
+// URL del relay precargada en Opciones. Vive en hekate.local.json (ignorado por git:
+// el repo es público) o en HEKATE_RELAY_URL. Sin ella, el campo queda vacío.
+let defaultRelayUrl = process.env.HEKATE_RELAY_URL ?? "";
+if (!defaultRelayUrl) {
+  try {
+    defaultRelayUrl = JSON.parse(await readFile("hekate.local.json", "utf8")).relayUrl ?? "";
+  } catch {
+    // Sin archivo local: build sin URL precargada.
+  }
+}
+if (defaultRelayUrl && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(defaultRelayUrl)) {
+  throw new Error("hekate.local.json: relayUrl debe ser https://script.google.com/macros/s/…/exec");
+}
+if (store && !defaultRelayUrl) console.warn("Aviso: build de tienda sin URL de Apps Script precargada (falta hekate.local.json).");
+
 const build = await context({
   bundle: true,
   entryNames: "[dir]/[name]",
@@ -52,7 +67,8 @@ const build = await context({
   outbase: "src",
   outdir: "dist",
   sourcemap: watch,
-  target: "chrome120"
+  target: "chrome120",
+  define: { __HEKATE_DEFAULT_RELAY_URL__: JSON.stringify(defaultRelayUrl) }
 });
 
 if (watch) {

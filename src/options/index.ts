@@ -57,9 +57,13 @@ async function linkCronos(event: SubmitEvent): Promise<void> {
   }
 }
 
+declare const __HEKATE_DEFAULT_RELAY_URL__: string;
+
 async function restoreRelayUrl(): Promise<void> {
   const saved = (await chrome.storage.local.get(RELAY_URL_KEY))[RELAY_URL_KEY];
-  if (typeof saved === "string") document.querySelector<HTMLInputElement>('#cronos-link-form [name="relayUrl"]')!.value = saved;
+  // La última URL usada gana; si no hay, la precargada en el build.
+  const value = typeof saved === "string" && saved ? saved : __HEKATE_DEFAULT_RELAY_URL__;
+  if (value) document.querySelector<HTMLInputElement>('#cronos-link-form [name="relayUrl"]')!.value = value;
 }
 
 async function unlinkCronos(): Promise<void> {
