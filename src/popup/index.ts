@@ -27,7 +27,7 @@ declare const __HEKATE_BUILD__: string;
 document.querySelector("#hekate-version")!.textContent = `v${chrome.runtime.getManifest().version} · ${__HEKATE_BUILD__}`;
 void refreshStatus();
 void renderRecipes();
-void renderSession();
+void send({ type: "portal:sync" }).finally(() => void renderSession());
 
 demoButton.addEventListener("click", async () => {
   setBusy(true);

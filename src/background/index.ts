@@ -47,8 +47,8 @@ chrome.commands.onCommand.addListener((command, tab) => {
   void replayShortcut(tab).catch(() => undefined);
 });
 
-// Re-sincroniza en cada arranque del service worker (instalar, actualizar, reactivar o reiniciar el navegador).
-void syncPortalScriptsSerial();
+// Además de estos eventos, el popup pide `portal:sync` al abrirse y rec/replay sincronizan al iniciar:
+// cubre desactivar/reactivar la extensión, donde no corre onInstalled ni onStartup.
 chrome.runtime.onInstalled.addListener(() => void syncPortalScriptsSerial());
 chrome.runtime.onStartup.addListener(() => void syncPortalScriptsSerial());
 chrome.permissions.onAdded.addListener(() => void syncPortalScriptsSerial());
@@ -109,6 +109,7 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
         return hello(senderTab);
 
       case "rec:start":
+        await syncPortalScriptsSerial();
         await setSession(recordingKey(message.tabId), { steps: [], startedAt: Date.now() } satisfies RecordingState);
         return sendToTab(message.tabId, { type: "recorder:mount", count: 0 });
       case "rec:resume": {
@@ -193,6 +194,8 @@ async function syncPortalScripts(): Promise<string[]> {
     return Boolean(match && !match[2]!.includes("*") && !API_HOSTS.has(match[2]!));
   });
   const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [PORTAL_SCRIPT_ID] });
+  const current = [...(existing[0]?.matches ?? [])].sort().join("|");
+  if (existing.length && current === [...matches].sort().join("|")) return matches; // sin cambios: no tocar el registro
   if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [PORTAL_SCRIPT_ID] });
   if (matches.length) {
     await chrome.scripting.registerContentScripts([{
@@ -275,6 +278,7 @@ async function sendToTab(tabId: number, payload: unknown): Promise<any> {
 }
 
 async function startReplay(recipeId: string, payload?: Record<string, unknown>, patientId?: string, tabId?: number): Promise<unknown> {
+  await syncPortalScriptsSerial();
   const recipe = await getRecipe(recipeId);
   if (!recipe) return { ok: false, message: "No se encontró el recorrido." };
   const tab = tabId === undefined ? await findRecipeTab(recipe) : await chrome.tabs.get(tabId);
