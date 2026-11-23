@@ -41,6 +41,7 @@ export function isRecipe(value: unknown): value is Recipe {
   if (!record(value) || value.version !== RECIPE_VERSION || typeof value.id !== "string" || typeof value.name !== "string") return false;
   if (!record(value.portal) || typeof value.portal.origin !== "string" || typeof value.portal.path !== "string") return false;
   if (!Number.isFinite(value.timeoutMs) || Number(value.timeoutMs) < 100 || Number(value.timeoutMs) > 60_000) return false;
+  if (value.autoSave !== undefined && typeof value.autoSave !== "boolean") return false;
   if (typeof value.isDefault !== "boolean" || typeof value.createdAt !== "number" || typeof value.updatedAt !== "number") return false;
   return Array.isArray(value.steps) && value.steps.length > 0 && value.steps.every(isStep);
 }
@@ -50,7 +51,7 @@ function isStep(value: unknown): boolean {
   if (!selectors(value.selectors) || (value.frameSelectors !== undefined && !selectors(value.frameSelectors))) return false;
   if (!record(value.page) || typeof value.page.origin !== "string" || typeof value.page.path !== "string") return false;
   if (value.action === "click" || value.action === "checkpoint") return value.source === undefined;
-  if (!record(value.source) || !["patient", "fixed", "prompt"].includes(String(value.source.type))) return false;
+  if (!record(value.source) || !["patient", "fixed", "prompt", "skip"].includes(String(value.source.type))) return false;
   if (value.source.type === "patient" && !isLearnableFieldKey(value.source.key)) return false;
   if (value.source.type === "fixed" && !["string", "boolean"].includes(typeof value.source.value)) return false;
   if (value.transforms !== undefined && (!Array.isArray(value.transforms) || !value.transforms.every(isTransform))) return false;

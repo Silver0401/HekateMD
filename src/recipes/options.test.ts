@@ -29,3 +29,13 @@ test("sex-map reconoce Masc/Fem de Cronos", () => {
   assert.equal(applyTransforms("Masculino", spec), "H");
   assert.equal(applyTransforms("Intersexual", spec), "");
 });
+
+test("estado civil de Cronos contra opciones con (a) y prefijos", () => {
+  const civil = [{ value: "", text: "Seleccione" }, { value: "S", text: "Soltero(a)" }, { value: "C", text: "Casado(a)" }, { value: "U", text: "Unión libre" }, { value: "V", text: "Viudo/a" }];
+  assert.equal(matchOption(civil, "Soltero")?.value, "S");
+  assert.equal(matchOption(civil, "Casado")?.value, "C");
+  assert.equal(matchOption(civil, "Viudo")?.value, "V");
+  assert.equal(matchOption(civil, "Union")?.value, "U");
+  assert.equal(matchOption(civil, "Divorciado"), null);
+  assert.equal(matchOption(civil, "No Aplica"), null);
+});

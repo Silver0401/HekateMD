@@ -19,6 +19,10 @@ export interface HekatePatientSummary {
   sex: string;
   curp?: string;
   phone?: string;
+  /** Requieren backend Cronos con estos campos en /hekate-data/:id (si faltan llegan vacíos). */
+  estadoCivil?: string;
+  ocupacion?: string;
+  escolaridad?: string;
 }
 
 export interface HekatePatientDetail {

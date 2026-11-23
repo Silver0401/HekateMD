@@ -32,6 +32,7 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
   const review = { ...state.review };
   const fields: Record<string, FieldFillResult> = { ...state.fields };
   let filledHere = 0;
+  let failuresInSection = 0; // con fallos, el guardado automático se suspende en esa sección
 
   const progress = (message: { next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string }) =>
     chrome.runtime.sendMessage({ type: "replay:progress", ...message }).catch(() => undefined);
@@ -63,18 +64,35 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
           await progress({ next: index + 1 });
           const transactionId = await finishUndo();
           const isLast = recipe.steps.slice(index + 1).every((next) => !conditionMatches(next.condition, payload));
+          const auto = Boolean(recipe.autoSave) && failuresInSection === 0;
           if (isLast) {
             await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
             showReview(recipe, review, false, step.label, target);
+            if (auto && await countdown(step.label)) target.click();
             return { ok: true, status: "done", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
           }
           const following = recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
           showCheckpoint(index, step, target, following, () => void runReplay(recipe, { ...state, next: index + 1, review, fields }, payload));
+          if (auto) {
+            void countdown(step.label).then((go) => { if (go) target.click(); });
+          }
           return { ok: true, status: "checkpoint", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
         }
 
         let value: unknown;
         let target: HTMLElement;
+        if (step.action === "set" && step.source?.type === "skip") {
+          await progress({ next: index + 1 });
+          completed = true;
+          continue;
+        }
+        if (step.action === "set" && step.source?.type === "patient" && valueFor(step, payload) === undefined) {
+          // Cronos no tiene ese dato para este paciente: se deja vacío, sin detener la reproducción.
+          await record(step, "missing", "not-found");
+          await progress({ next: index + 1 });
+          completed = true;
+          continue;
+        }
         if (step.action === "set" && step.source?.type === "prompt") {
           // Primero el campo, para poder mostrar las opciones del combo al preguntar.
           const root = await waitForRoot(step, recipe.timeoutMs);
@@ -104,6 +122,7 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
       } catch (error) {
         if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
         await progress({ next: index });
+        failuresInSection += 1;
         const choice = await showFailure(index, step, error instanceof Error ? error.message : "El paso falló.");
         if (choice === "abort") {
           await chrome.runtime.sendMessage({ type: "replay:finish", aborted: true }).catch(() => undefined);
@@ -363,6 +382,35 @@ function showReview(recipe: Recipe, review: ReplayState["review"], aborted: bool
     host.remove();
   });
   document.documentElement.append(host);
+}
+
+/** Cuenta regresiva visible antes de pulsar Guardar; resuelve false si el usuario la detiene. */
+function countdown(label: string, seconds = 3): Promise<boolean> {
+  document.querySelector("#hekate-autosave")?.remove();
+  const host = document.createElement("div");
+  host.id = "hekate-autosave";
+  host.style.cssText = "position:fixed;inset:12px 12px auto auto;z-index:2147483647";
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `${panelStyles()}<aside role="alert"><h1></h1><button type="button">Detener (lo guardo yo)</button></aside>`;
+  const title = shadow.querySelector("h1")!;
+  document.documentElement.append(host);
+  return new Promise((resolve) => {
+    let left = seconds;
+    const paint = () => { title.textContent = `HEKATE pulsará «${label}» en ${left} s`; };
+    paint();
+    const timer = setInterval(() => {
+      left -= 1;
+      if (left > 0) return paint();
+      clearInterval(timer);
+      host.remove();
+      resolve(!unloading);
+    }, 1_000);
+    shadow.querySelector("button")!.addEventListener("click", () => {
+      clearInterval(timer);
+      host.remove();
+      resolve(false);
+    });
+  });
 }
 
 function panelStyles(): string {

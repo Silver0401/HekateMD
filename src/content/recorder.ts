@@ -166,6 +166,7 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
         steps: persisted,
         timeoutMs: 15_000,
         isDefault: shadow.querySelector<HTMLInputElement>("#hekate-recipe-default")!.checked,
+        autoSave: shadow.querySelector<HTMLInputElement>("#hekate-recipe-autosave")!.checked,
         createdAt: now,
         updatedAt: now
       });
@@ -232,14 +233,14 @@ function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   preview.textContent = String(step.recordedValue ?? "");
   const source = document.createElement("select");
   source.dataset.source = "";
-  source.innerHTML = '<option value="patient">Dato del paciente</option><option value="fixed">Valor fijo del portal</option><option value="prompt">Preguntar al reproducir</option>';
+  source.innerHTML = '<option value="patient">Dato del paciente</option><option value="fixed">Valor fijo del portal</option><option value="prompt">Preguntar al reproducir</option><option value="skip">No llenar</option>';
   const key = document.createElement("select");
   key.dataset.key = "";
   key.innerHTML = PAYLOAD_FIELDS.map((field) => `<option value="${field.key}">${field.label}</option>`).join("");
   const suggested = suggestedKey(step.label);
   if (typeof step.recordedValue === "boolean") source.value = "fixed"; // casillas: respuesta fija del escenario
   else if (suggested) key.value = suggested;
-  else source.value = "prompt";
+  else source.value = "skip"; // sin dato en Cronos: no preguntar
   const extras = document.createElement("div");
   extras.className = "extras";
   extras.innerHTML = `<label class="check"><input data-upper type="checkbox" /> MAYÚSCULAS</label>
@@ -281,6 +282,7 @@ function sourceFromRow(row: HTMLElement, step: DraftRecipeStep): ValueSource {
   const type = row.querySelector<HTMLSelectElement>("[data-source]")!.value;
   if (type === "patient") return { type, key: row.querySelector<HTMLSelectElement>("[data-key]")!.value as LearnableFieldKey };
   if (type === "fixed") return { type, value: step.recordedValue ?? "" };
+  if (type === "skip") return { type: "skip" };
   return { type: "prompt" };
 }
 
@@ -303,7 +305,7 @@ function transformsFromRow(row: HTMLElement): TransformSpec[] {
 function suggestedKey(label: string): LearnableFieldKey | null {
   const normalized = label.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es-MX");
   const hints: Array<[RegExp, LearnableFieldKey]> = [
-    [/curp/, "curp"], [/nacimiento|f\.? ?nac/, "fechaNacimiento"], [/\bedad\b/, "edad"], [/sexo|genero/, "sexo"],
+    [/curp/, "curp"], [/estado civil/, "estadoCivil"], [/ocupacion/, "ocupacion"], [/escolaridad/, "escolaridad"], [/nacimiento|f\.? ?nac/, "fechaNacimiento"], [/\bedad\b/, "edad"], [/sexo|genero/, "sexo"],
     [/telefono|celular|tel\b/, "telefono"], [/\bcie\b|cie-?10/, "cie"], [/diagnostico/, "diagnostico"],
     [/nota|evolucion|padecimiento|subjetivo|historia/, "notas"], [/resumen/, "resumen"],
     [/paterno/, "apellidoPaterno"], [/materno/, "apellidoMaterno"], [/apellido/, "apellidos"], [/nombre completo|paciente/, "nombreCompleto"], [/nombre/, "nombre"]
@@ -316,7 +318,7 @@ function panel(): string {
 }
 
 function reviewPanel(): string {
-  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics y pausas</h2><p>⏸ = HEKATE se detiene y tú pulsas ese botón. Los botones de guardar siempre son pausa.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
+  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><label class="check"><input id="hekate-recipe-autosave" type="checkbox" /> Guardar automáticamente cada sección (3 s para detener)</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics y pausas</h2><p>⏸ = HEKATE se detiene y tú pulsas ese botón. Los botones de guardar siempre son pausa.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
 }
 
 function styles(): string {

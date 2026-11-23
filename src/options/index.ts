@@ -4,7 +4,7 @@ import type { AuthStatus, InternalMessage } from "../shared/internal";
 import { importLearnedConnectors, listLearnedConnectors, removeLearnedConnector, renameLearnedConnector, type LearnedConnector } from "../connectors/learned-store";
 import { redeemCronosCode } from "../cronos/client";
 import { clearCronosSession, getCronosSession, normalizeRelayUrl, type CronosEnvironment } from "../cronos/session-store";
-import { importRecipes, listRecipes, removeRecipe } from "../recipes/store";
+import { importRecipes, listRecipes, removeRecipe, saveRecipe } from "../recipes/store";
 import type { Recipe } from "../recipes/types";
 
 const RELAY_URL_KEY = "cronos-relay-url";
@@ -200,7 +200,17 @@ function recipeRow(recipe: Recipe): HTMLElement {
   const location = document.createElement("p");
   title.textContent = `${recipe.name}${recipe.isDefault ? " · predeterminada" : ""}`;
   location.textContent = `${recipe.portal.origin}${recipe.portal.path} · v${recipe.version} · ${recipe.steps.length} pasos · ${recipe.steps.filter((step) => step.action === "checkpoint").length} pausas de guardado`;
-  info.append(title, location);
+  const auto = document.createElement("label");
+  auto.className = "check";
+  const autoBox = document.createElement("input");
+  autoBox.type = "checkbox";
+  autoBox.checked = Boolean(recipe.autoSave);
+  autoBox.addEventListener("change", async () => {
+    await saveRecipe({ ...recipe, autoSave: autoBox.checked, updatedAt: Date.now() });
+    feedback.textContent = autoBox.checked ? `«${recipe.name}»: guardado automático activado.` : `«${recipe.name}»: guardas tú cada sección.`;
+  });
+  auto.append(autoBox, document.createTextNode(" Guardar automáticamente cada sección (3 s para detener)"));
+  info.append(title, location, auto);
   row.append(info, connectorButton("Borrar", async () => {
     if (!confirm(`¿Borrar el recorrido ${recipe.name}?`)) return;
     await removeRecipe(recipe.id);

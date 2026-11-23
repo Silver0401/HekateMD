@@ -9,7 +9,9 @@ export type RecipeAction = "click" | "set" | "checkpoint";
 export type ValueSource =
   | { type: "patient"; key: LearnableFieldKey }
   | { type: "fixed"; value: string | boolean }
-  | { type: "prompt" };
+  | { type: "prompt" }
+  /** Sin dato en Cronos: el campo se deja como esté, sin preguntar. */
+  | { type: "skip" };
 
 export type TransformSpec =
   | { type: "date"; format: "YYYY-MM-DD" | "DD/MM/YYYY" }
@@ -43,6 +45,8 @@ export interface Recipe {
   steps: RecipeStep[];
   timeoutMs: number;
   isDefault: boolean;
+  /** Pulsar los botones de guardar del recorrido tras una cuenta regresiva cancelable. */
+  autoSave?: boolean;
   createdAt: number;
   updatedAt: number;
 }

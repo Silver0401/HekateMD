@@ -46,3 +46,16 @@ test("evalúa condiciones opcionales contra el paciente", () => {
 test("la receta persistida no contiene el valor temporal de grabación", () => {
   assert.doesNotMatch(JSON.stringify(recipe), /Paciente Temporal/);
 });
+
+test("recorrido con guardado automático y ranura sin llenar es válido", async () => {
+  const { isRecipe } = await import("./recipe");
+  const base = {
+    version: 1, id: "r", name: "n", portal: { origin: "http://10.0.1.140", path: "/x" }, timeoutMs: 15000, isDefault: true, createdAt: 1, updatedAt: 1,
+    steps: [
+      { id: "a", action: "set", label: "Motivo", selectors: [{ strategy: "id", value: "#m" }], page: { origin: "http://10.0.1.140", path: "/x" }, source: { type: "skip" } },
+      { id: "b", action: "checkpoint", label: "Guardar", selectors: [{ strategy: "id", value: "#g" }], page: { origin: "http://10.0.1.140", path: "/x" } }
+    ]
+  };
+  assert.equal(isRecipe({ ...base, autoSave: true }), true);
+  assert.equal(isRecipe({ ...base, autoSave: "sí" }), false);
+});

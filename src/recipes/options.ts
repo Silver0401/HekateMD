@@ -30,10 +30,23 @@ export function matchOption<T extends OptionLike>(options: T[], wanted: string):
   if (exactValue) return exactValue;
   const exactText = options.find((option) => normalizeText(option.text) === target);
   if (exactText) return exactText;
+  // "Soltero" ↔ "Soltero(a)" / "Soltero/a": sin paréntesis ni terminación de género.
+  const wantedBase = baseText(wanted);
+  const sameBase = options.filter((option) => option.value && baseText(option.text) === wantedBase);
+  if (wantedBase && sameBase.length === 1) return sameBase[0]!;
+  // Prefijo único (≥4 letras): "Union" → "Unión libre".
+  if (wantedBase.length >= 4) {
+    const prefixed = options.filter((option) => option.value && baseText(option.text).startsWith(wantedBase));
+    if (prefixed.length === 1) return prefixed[0]!;
+  }
   const group = sexGroup(wanted);
   if (!group) return null;
   // Primero por texto visible (no ambiguo), luego por valor si el texto no dice nada.
   return options.find((option) => sexGroup(option.text) === group)
     ?? options.find((option) => !sexGroup(option.text) && sexGroup(option.value) === group)
     ?? null;
+}
+
+function baseText(value: string): string {
+  return normalizeText(value).replace(/\([^)]*\)/g, "").replace(/\s*\/\s*[ao]\b/g, "").replace(/\s+/g, " ").trim();
 }
