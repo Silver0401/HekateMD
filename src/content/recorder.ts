@@ -244,7 +244,7 @@ function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   extras.className = "extras";
   extras.innerHTML = `<label class="check"><input data-upper type="checkbox" /> MAYÚSCULAS</label>
     <label data-date-wrap>Formato de fecha<select data-date><option value="">Tal cual</option><option value="DD/MM/YYYY">DD/MM/AAAA</option><option value="YYYY-MM-DD">AAAA-MM-DD</option></select></label>
-    <fieldset data-sex-wrap><legend>Valor del portal para sexo</legend><input data-sex-female placeholder="Mujer (ej. F)" /><input data-sex-male placeholder="Hombre (ej. M)" /><input data-sex-other placeholder="Otro" /></fieldset>`;
+    <fieldset data-sex-wrap><legend>Valor del portal para sexo (opcional: vacío = automático)</legend><input data-sex-female placeholder="Para mujer" /><input data-sex-male placeholder="Para hombre" /><input data-sex-other placeholder="Otro" /></fieldset>`;
   const sync = () => {
     const patient = source.value === "patient";
     key.hidden = !patient;

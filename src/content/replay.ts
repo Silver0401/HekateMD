@@ -171,13 +171,15 @@ async function waitForTarget(step: RecipeStep, root: Document, value: unknown, t
     if (!target || !actionable(target)) return null;
     if (step.action === "set" && isTag(target, "SELECT") && !matchOption(Array.from((target as HTMLSelectElement).options), String(value))) return null;
     return target;
-  }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.").catch((error: Error) => {
+  }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.").catch(() => {
     const found = resolveTarget(step.selectors, root);
-    if (step.action === "set" && found && isTag(found, "SELECT")) {
+    if (!found) throw new Error(`No se encontró «${step.label}» en esta pantalla (${location.pathname}). ¿Es la sección correcta?`);
+    if (!actionable(found)) throw new Error(`«${step.label}» está en la página pero oculto o deshabilitado.`);
+    if (step.action === "set" && isTag(found, "SELECT")) {
       const options = Array.from((found as HTMLSelectElement).options).filter((option) => option.value).map((option) => option.text.trim());
       throw new Error(`El combo no tiene una opción para «${String(value)}». Opciones: ${options.join(" · ")}. Ajusta el mapeo en el recorrido o elige «Preguntar al reproducir».`);
     }
-    throw error;
+    throw new Error(`«${step.label}» no estuvo listo a tiempo.`);
   });
 }
 

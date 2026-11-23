@@ -52,6 +52,12 @@ if (defaultRelayUrl && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec
 }
 if (store && !defaultRelayUrl) console.warn("Aviso: build de tienda sin URL de Apps Script precargada (falta hekate.local.json).");
 
+// Sello visible en el popup para saber qué build está cargado.
+const { execSync } = await import("node:child_process");
+let commit = "local";
+try { commit = execSync("git rev-parse --short HEAD").toString().trim(); } catch { /* sin git */ }
+const buildStamp = `${commit} · ${new Date().toLocaleString("es-MX", { timeZone: "America/Monterrey", dateStyle: "short", timeStyle: "short" })}`;
+
 const build = await context({
   bundle: true,
   entryNames: "[dir]/[name]",
@@ -68,7 +74,7 @@ const build = await context({
   outdir: "dist",
   sourcemap: watch,
   target: "chrome120",
-  define: { __HEKATE_DEFAULT_RELAY_URL__: JSON.stringify(defaultRelayUrl) }
+  define: { __HEKATE_DEFAULT_RELAY_URL__: JSON.stringify(defaultRelayUrl), __HEKATE_BUILD__: JSON.stringify(buildStamp) }
 });
 
 if (watch) {
