@@ -47,10 +47,12 @@ chrome.commands.onCommand.addListener((command, tab) => {
   void replayShortcut(tab).catch(() => undefined);
 });
 
-chrome.runtime.onInstalled.addListener(() => void syncPortalScripts());
-chrome.runtime.onStartup.addListener(() => void syncPortalScripts());
-chrome.permissions.onAdded.addListener(() => void syncPortalScripts());
-chrome.permissions.onRemoved.addListener(() => void syncPortalScripts());
+// Re-sincroniza en cada arranque del service worker (instalar, actualizar, reactivar o reiniciar el navegador).
+void syncPortalScriptsSerial();
+chrome.runtime.onInstalled.addListener(() => void syncPortalScriptsSerial());
+chrome.runtime.onStartup.addListener(() => void syncPortalScriptsSerial());
+chrome.permissions.onAdded.addListener(() => void syncPortalScriptsSerial());
+chrome.permissions.onRemoved.addListener(() => void syncPortalScriptsSerial());
 chrome.tabs.onRemoved.addListener((tabId) => void chrome.storage.session.remove([recordingKey(tabId), replayKey(tabId)]));
 
 async function handleExternal(message: unknown, sender: chrome.runtime.MessageSender): Promise<RouterResponse> {
@@ -100,7 +102,7 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
       case "fill:undo":
         return undoLastFill();
       case "portal:sync":
-        return { ok: true, origins: await syncPortalScripts() };
+        return { ok: true, origins: await syncPortalScriptsSerial() };
 
       case "session:hello":
         if (senderTab === undefined || sender.frameId !== 0) return {};
@@ -203,6 +205,12 @@ async function syncPortalScripts(): Promise<string[]> {
     }]);
   }
   return matches;
+}
+
+let portalSync: Promise<string[]> = Promise.resolve([]);
+function syncPortalScriptsSerial(): Promise<string[]> {
+  portalSync = portalSync.catch(() => []).then(syncPortalScripts);
+  return portalSync;
 }
 
 /* ---------- Sesiones por pestaña ---------- */
