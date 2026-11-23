@@ -28,6 +28,7 @@ const DEMO_PAYLOAD = {
   }
 };
 
+declare const __HEKATE_BUILD__: string;
 const LAST_FILL_KEY = "last-fill-result";
 
 chrome.runtime.onMessageExternal.addListener((message: unknown, sender, sendResponse) => {
@@ -81,7 +82,7 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
   try {
     switch (message.type) {
       case "router:status":
-        return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)), lastFill: await getLastFill() };
+        return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)), lastFill: await getLastFill(), build: __HEKATE_BUILD__ };
       case "auth:list":
         return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)) };
       case "auth:set":

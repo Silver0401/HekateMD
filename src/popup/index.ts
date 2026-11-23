@@ -136,9 +136,14 @@ undoButton.addEventListener("click", async () => {
 
 async function refreshStatus(): Promise<void> {
   try {
-    const response = (await send({ type: "router:status" })) as { ok: boolean; apps: AuthStatus[]; lastFill: LastFillResult | null };
+    const response = (await send({ type: "router:status" })) as { ok: boolean; apps: AuthStatus[]; lastFill: LastFillResult | null; build?: string };
     const configured = response.apps.filter((app) => app.configured).length;
-    setState("Operativo", `${configured} de ${response.apps.length} aplicaciones tienen un token vigente.`, "success");
+    if (response.build !== __HEKATE_BUILD__) {
+      // El popup se lee del disco al abrirse; el fondo y los scripts del portal solo al recargar la extensión.
+      setState("Recarga HEKATE", `La extensión corre una versión anterior (${response.build ?? "desconocida"}). Desactívala y actívala en la página de extensiones, y vuelve a abrir el portal.`, "error");
+    } else {
+      setState("Operativo", `${configured} de ${response.apps.length} aplicaciones tienen un token vigente.`, "success");
+    }
     renderReport(response.lastFill);
   } catch {
     setState("Sin conexión", "El service worker no respondió.", "error");
