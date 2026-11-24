@@ -1,10 +1,12 @@
 import { expect, test, chromium, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { spawn, type ChildProcess } from "node:child_process";
 
 const extensionId = "fimdpeonhpgaffmffbchdlljmgbccnoc";
 const token = "token-pruebas-hekate-2026";
 const extensionPath = resolve(".e2e-extension");
+const SOM = "http://localhost:4100";
 
 let context: BrowserContext;
 let worker: Worker;
@@ -16,7 +18,7 @@ test.beforeAll(async () => {
   await cp(resolve("dist"), extensionPath, { recursive: true });
   const manifestPath = resolve(extensionPath, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.host_permissions.push("http://localhost:3000/*");
+  manifest.host_permissions.push("http://localhost:3000/*", `${SOM}/*`);
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
   context = await chromium.launchPersistentContext("", {
@@ -403,4 +405,181 @@ test("vincula y consulta pacientes a través del relay estilo Apps Script", asyn
   await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
   await expect(clinic.locator(".prescription-card")).toHaveCount(1);
   await clinic.close();
+});
+
+/* ---------- Flujo SOM contra HekateTester ---------- */
+
+const SOM_PAGES = "/SOM_Plus/Paginas";
+type E2EStep = Record<string, unknown>;
+const somStep = (action: string, label: string, selector: string, path: string, extra: Record<string, unknown> = {}): E2EStep => ({
+  id: `e2e-${Math.random().toString(36).slice(2)}`,
+  action,
+  label,
+  selectors: [selector.startsWith("#") ? { strategy: "id", value: selector } : { strategy: "css", value: selector }],
+  page: { origin: SOM, path: `${SOM_PAGES}/${path}` },
+  ...extra
+});
+const patient = (key: string) => ({ source: { type: "patient", key } });
+const fixed = (value: string | boolean) => ({ source: { type: "fixed", value } });
+const somRecipe = (id: string, name: string, path: string, steps: E2EStep[]) => ({
+  version: 1, id, name, portal: { origin: SOM, path: `${SOM_PAGES}/${path}` }, steps, timeoutMs: 15_000, isDefault: false, createdAt: Date.now(), updatedAt: Date.now()
+});
+
+function consultaSteps(): E2EStep[] {
+  const hc = "HistoriaClinica.aspx";
+  return [
+    somStep("set", "Tipo de consulta", "#ctl00_MainContent_ddlTipoConsulta", hc, fixed("2")),
+    somStep("set", "Padecimiento actual (PEEA)", "#ctl00_MainContent_txtPEEA", hc, patient("notas")),
+    somStep("set", "Consciente y orientado", "#ctl00_MainContent_chkEF1", hc, fixed(true)),
+    somStep("checkpoint", "Guardar", "#ctl00_MainContent_btnGuardar", hc),
+    somStep("checkpoint", "Aceptar", "#ctl00_MainContent_btnAceptar", hc)
+  ];
+}
+
+const SOM_RECIPES = [
+  somRecipe("e2e-buscar", "SOM Buscar", "Inicio.aspx", [
+    somStep("click", "ORIENTACIÓN MEDICA", 'input.dropbtn[value="ORIENTACIÓN MEDICA"]', "Inicio.aspx"),
+    somStep("click", "PACIENTE", "#lnkPaciente", "Inicio.aspx"),
+    somStep("set", "Nombre", "#MainContent_txtNombre", "BuscarPaciente.aspx", patient("nombre")),
+    somStep("set", "Apellido Paterno", "#MainContent_txtApPaterno", "BuscarPaciente.aspx", patient("apellidoPaterno")),
+    somStep("set", "Apellido Materno", "#MainContent_txtApMaterno", "BuscarPaciente.aspx", patient("apellidoMaterno")),
+    somStep("set", "Fecha de Nacimiento", "#MainContent_txtFechaNac", "BuscarPaciente.aspx", { ...patient("fechaNacimiento"), widget: { type: "datepicker", format: "DD/MM/YYYY" } }),
+    somStep("checkpoint", "Buscar", "#imgBuscar", "BuscarPaciente.aspx")
+  ]),
+  somRecipe("e2e-nuevo", "SOM Paciente nuevo", "BuscarPaciente.aspx", [
+    somStep("click", "Nuevo", "#MainContent_imgNuevo", "BuscarPaciente.aspx"),
+    somStep("click", "Consulta Médica", "#MainContent_btnConsultaMedica", "BuscarPaciente.aspx"),
+    somStep("set", "Nombre", "#MainContent_txtAltaNombre", "BuscarPaciente.aspx", patient("nombre")),
+    somStep("set", "Apellido Paterno", "#MainContent_txtAltaApPaterno", "BuscarPaciente.aspx", patient("apellidoPaterno")),
+    somStep("set", "Apellido Materno", "#MainContent_txtAltaApMaterno", "BuscarPaciente.aspx", patient("apellidoMaterno")),
+    somStep("set", "Fecha de Nacimiento", "#MainContent_txtAltaFechaNac", "BuscarPaciente.aspx", { ...patient("fechaNacimiento"), widget: { type: "datepicker", format: "DD/MM/YYYY" } }),
+    somStep("checkpoint", "Aceptar", "#MainContent_btnAceptarAlta", "BuscarPaciente.aspx"),
+    somStep("click", "Imprimir", "#MainContent_btnImprimirAviso", "BuscarPaciente.aspx"),
+    somStep("checkpoint", "Aceptar", "#MainContent_btnAceptarAviso", "BuscarPaciente.aspx"),
+    somStep("checkpoint", "Sí", "#MainContent_btnSiAlta", "BuscarPaciente.aspx"),
+    somStep("set", "Sexo", "#ctl00_MainContent_ddlSexo", "HistoriaClinica.aspx", patient("sexo")),
+    somStep("set", "Correo electrónico", "#ctl00_MainContent_txtCorreo", "HistoriaClinica.aspx", fixed("sincorreo@sincorreo")),
+    somStep("set", "Teléfono", "#ctl00_MainContent_txtTelefono", "HistoriaClinica.aspx", patient("telefono")),
+    somStep("click", "Permitir sin Monedero", "#MainContent_lnkPermitirSinMonedero", "HistoriaClinica.aspx"),
+    somStep("set", "Teléfono celular", "#MainContent_txtCelular", "HistoriaClinica.aspx", patient("telefono")),
+    somStep("set", "Confirmar teléfono", "#MainContent_txtConfirmaCelular", "HistoriaClinica.aspx", patient("telefono")),
+    somStep("checkpoint", "Enviar", "#MainContent_btnEnviarSms", "HistoriaClinica.aspx"),
+    somStep("click", "Salir", "#MainContent_btnSalirSms", "HistoriaClinica.aspx"),
+    somStep("set", "Directo", "#ctl00_MainContent_chkDirecto", "HistoriaClinica.aspx", fixed(true)),
+    somStep("checkpoint", "Guardar", "#ctl00_MainContent_btnGuardar", "HistoriaClinica.aspx"),
+    ...["APP", "AHF", "APNP"].flatMap((prefix) => [
+      somStep("set", `${prefix} 1`, `#ctl00_MainContent_chk${prefix}1`, "HistoriaClinica.aspx", fixed(true)),
+      somStep("checkpoint", "Guardar", "#ctl00_MainContent_btnGuardar", "HistoriaClinica.aspx")
+    ]),
+    ...consultaSteps()
+  ]),
+  somRecipe("e2e-subsecuente", "SOM Subsecuente", "HistoriaClinica.aspx", [
+    // Grabado desde la tarjeta: el flujo ya pulsó ConsultaMedica y lo salta.
+    somStep("checkpoint", "ConsultaMedica", "#MainContent_rptPacientes_imgConsulta_0", "BuscarPaciente.aspx"),
+    ...consultaSteps()
+  ])
+];
+
+async function somState(): Promise<any> {
+  return (await fetch(`${SOM}/api/estado`)).json();
+}
+
+async function somEstado(id: string, estado: string): Promise<void> {
+  await fetch(`${SOM}/tester/estado`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ id, estado }) });
+}
+
+async function runSomFlow(som: Page, clinic: Page): Promise<void> {
+  await som.goto(`${SOM}${SOM_PAGES}/Inicio.aspx`);
+  await clinic.bringToFront();
+  await clinic.locator("#recipe-select").selectOption("flow:som");
+  await clinic.locator("#replay-recipe").click();
+  await expect(clinic.locator("#fill-feedback")).not.toHaveText("Reproduciendo recorrido en el portal…", { timeout: 30_000 });
+  const said = await clinic.locator("#fill-feedback").textContent();
+  if (!said?.includes("Flujo SOM en marcha")) { await som.screenshot({ path: "test-results/som-flow.png" }); throw new Error(`Flujo: ${said} · ${som.url()}`); }
+}
+
+test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → alta con la fecha que elige el usuario", async () => {
+  test.setTimeout(240_000);
+  const tester: ChildProcess = spawn(process.execPath, [resolve("HekateTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "150", NO_PRINT: "1" }, stdio: "ignore" });
+  try {
+    await expect.poll(async () => (await fetch(`${SOM}/api/estado`).catch(() => null))?.ok ?? false, { timeout: 15_000 }).toBe(true);
+    await fetch(`${SOM}/api/reiniciar?json=1`, { method: "POST" });
+    await worker.evaluate(async ({ recipes }) => {
+      const current = ((await chrome.storage.local.get("recipes")).recipes ?? []) as Array<{ id: string }>;
+      await chrome.storage.local.set({
+        recipes: [...current.filter((item) => !item.id.startsWith("e2e-")), ...recipes],
+        "flow:som": { buscarId: "e2e-buscar", nuevoId: "e2e-nuevo", subsecuenteId: "e2e-subsecuente" }
+      });
+    }, { recipes: SOM_RECIPES });
+
+    const som = await context.newPage();
+    const clinic = await context.newPage();
+    await clinic.goto(`chrome-extension://${extensionId}/clinic/index.html`);
+    await clinic.locator("#patients button").click();
+    await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
+
+    // 1) No existe en SOM → alta completa con la fecha REAL (calendario año → mes → día).
+    await runSomFlow(som, clinic);
+    await expect.poll(async () => (await somState()).pacientes.find((item: any) => item.nombre === "ADA")?.consultas ?? 0, { timeout: 90_000 }).toBe(1);
+    let state = await somState();
+    const ada = state.pacientes.find((item: any) => item.nombre === "ADA");
+    expect(ada).toMatchObject({ apPaterno: "PRUEBA", apMaterno: "LOCAL", fechaNac: "1990-01-01", origen: "alta" });
+    const alta = state.visitas[ada.id][0].secciones;
+    expect(alta.identificacion).toMatchObject({ ddlSexo: "M", txtCorreo: "sincorreo@sincorreo", txtTelefono: "5550001122", hdnSinMonedero: "1", chkDirecto: "on" });
+    expect(alta.consulta).toMatchObject({ ddlTipoConsulta: "2", txtPEEA: "Evolución ficticia para prueba local." });
+    // La pestaña del aviso de privacidad se cerró sola.
+    expect(context.pages().some((page) => page.url().includes("AvisoPrivacidad"))).toBe(false);
+
+    // 2) Ya registrado y con monedero → ConsultaMedica → recorrido Subsecuente.
+    await somEstado(ada.id, "monedero");
+    await runSomFlow(som, clinic);
+    await expect.poll(async () => (await somState()).pacientes.find((item: any) => item.id === ada.id).consultas, { timeout: 60_000 }).toBe(2);
+    state = await somState();
+    const subsecuente = state.visitas[ada.id][1];
+    expect(subsecuente.desde).toBe("consulta");
+    expect(subsecuente.secciones.consulta).toMatchObject({ ddlTipoConsulta: "2", txtPEEA: "Evolución ficticia para prueba local." });
+    expect(state.pacientes.filter((item: any) => item.nombre === "ADA")).toHaveLength(1);
+
+    // 3) SOM le exige monedero → alta nueva; HEKATE pregunta la fecha (propone la real) y usa la que escribe el usuario.
+    await somEstado(ada.id, "forzado");
+    let asked = "";
+    som.once("dialog", (dialog) => { asked = dialog.defaultValue(); void dialog.accept("15/01/1990"); });
+    await runSomFlow(som, clinic);
+    await expect.poll(async () => (await somState()).pacientes.filter((item: any) => item.nombre === "ADA" && item.consultas === 1 && item.id !== ada.id).length, { timeout: 90_000 }).toBe(1);
+    expect(asked).toBe("01/01/1990");
+    state = await somState();
+    expect(state.pacientes.find((item: any) => item.nombre === "ADA" && item.id !== ada.id).fechaNac).toBe("1990-01-15");
+
+    const storage = await worker.evaluate(async () => JSON.stringify({ local: await chrome.storage.local.get(), session: await chrome.storage.session.get() }));
+    for (const phi of ["Ada Prueba Local", "Evolución ficticia", "5550001122"]) expect(storage).not.toContain(phi);
+    await som.close();
+    await clinic.close();
+  } finally {
+    tester.kill();
+  }
+});
+
+test("graba la fecha de un calendario sin teclado como un solo paso", async () => {
+  const tester: ChildProcess = spawn(process.execPath, [resolve("HekateTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "0", NO_PRINT: "1" }, stdio: "ignore" });
+  try {
+    await expect.poll(async () => (await fetch(`${SOM}/api/estado`).catch(() => null))?.ok ?? false, { timeout: 15_000 }).toBe(true);
+    const som = await context.newPage();
+    await som.goto(`${SOM}${SOM_PAGES}/BuscarPaciente.aspx`);
+    await startRecording(som);
+    await som.locator("#MainContent_txtFechaNac").click();
+    for (let page = 0; page < 3; page += 1) await som.locator(".cal-prev").click();
+    await som.locator("td.cal-anio", { hasText: "1990" }).click();
+    await som.locator("td.cal-mes", { hasText: "Ene" }).click();
+    await som.locator("td.cal-dia:not(.cal-otro)", { hasText: /^1$/ }).click();
+    await expect(som.locator("#MainContent_txtFechaNac")).toHaveValue("01/01/1990");
+    const tabId = await tabIdFor(som.url());
+    await expect.poll(async () => worker.evaluate(async (tabId) => JSON.stringify((await chrome.storage.session.get(`recording:${tabId}`))[`recording:${tabId}`]?.steps ?? []), tabId)).toContain("datepicker");
+    const steps = await worker.evaluate(async (tabId) => (await chrome.storage.session.get(`recording:${tabId}`))[`recording:${tabId}`].steps, tabId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ action: "set", widget: { type: "datepicker", format: "DD/MM/YYYY" }, recordedValue: "01/01/1990" });
+    await som.locator("#hekate-recorder").evaluate((host) => (host.shadowRoot!.querySelector("#hekate-record-cancel") as HTMLButtonElement).click());
+    await som.close();
+  } finally {
+    tester.kill();
+  }
 });

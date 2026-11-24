@@ -8,6 +8,7 @@ import type { FieldFillResult } from "../connectors/types";
 import { defaultRecipeForUrl, getRecipe, recipeMatchesUrl } from "../recipes/store";
 import { SESSION_TTL_MS, recordingKey, replayKey, type HelloResponse, type RecordingState, type ReplayState, type SegmentResult } from "../shared/session";
 import type { Recipe } from "../recipes/types";
+import { getSomFlow } from "../recipes/som-flow";
 import {
   PROTOCOL_VERSION,
   parseRouterRequest,
@@ -54,6 +55,14 @@ chrome.runtime.onStartup.addListener(() => void syncPortalScriptsSerial());
 chrome.permissions.onAdded.addListener(() => void syncPortalScriptsSerial());
 chrome.permissions.onRemoved.addListener(() => void syncPortalScriptsSerial());
 chrome.tabs.onRemoved.addListener((tabId) => void chrome.storage.session.remove([recordingKey(tabId), replayKey(tabId)]));
+// Pestañas que abre el portal durante una reproducción (p. ej. «Imprimir» aviso de privacidad): se cierran solas.
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.id === undefined || tab.openerTabId === undefined) return;
+  const opened = tab.id;
+  void getReplay(tab.openerTabId).then((state) => {
+    if (state) setTimeout(() => void chrome.tabs.remove(opened).catch(() => undefined), 2_500);
+  });
+});
 
 async function handleExternal(message: unknown, sender: chrome.runtime.MessageSender): Promise<RouterResponse> {
   const parsed = parseRouterRequest(message);
@@ -132,6 +141,16 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
           await setSession(recordingKey(senderTab), recording);
           return { ok: true, count: recording.steps.length };
         });
+      case "rec:remove":
+        if (senderTab === undefined) return { ok: false };
+        return serial(async () => {
+          const recording = await getRecording(senderTab);
+          if (!recording) return { ok: false };
+          const ids = new Set(message.ids);
+          recording.steps = recording.steps.filter((step) => !ids.has(step.id));
+          await setSession(recordingKey(senderTab), recording);
+          return { ok: true, count: recording.steps.length };
+        });
       case "rec:get":
         return { ok: true, steps: senderTab === undefined ? [] : (await getRecording(senderTab))?.steps ?? [] };
       case "rec:clear":
@@ -142,6 +161,18 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
         return startReplay(message.recipeId, message.payload, message.patientId, message.tabId);
       case "replay:resume":
         return resumeReplay(message.tabId);
+      case "flow:start":
+        return startFlow(message.payload, message.patientId, message.tabId);
+      case "replay:switch":
+        if (senderTab === undefined) return { ok: false };
+        return serial(async () => {
+          const state = await getReplay(senderTab);
+          const recipe = await getRecipe(message.recipeId);
+          if (!state || !recipe) return { ok: false, message: "No se encontró el recorrido de la rama. Revisa el Flujo SOM en Opciones." };
+          const next: ReplayState = { ...state, recipeId: recipe.id, next: message.next, flow: message.flow };
+          await setSession(replayKey(senderTab), next);
+          return { ok: true, recipe, state: next };
+        });
       case "replay:status": {
         const state = await getReplay(message.tabId);
         return { ok: true, active: Boolean(state) };
@@ -271,7 +302,10 @@ async function clinicPayload(): Promise<{ patientId: string; payload: Record<str
 async function sendToTab(tabId: number, payload: unknown): Promise<any> {
   try {
     return await chrome.tabs.sendMessage(tabId, payload, { frameId: 0 });
-  } catch {
+  } catch (error) {
+    // Solo reinyectar si la página no tenía content script. Si la página navegó a media
+    // ejecución (canal cerrado), reenviar repetiría pasos: la página nueva retoma sola con session:hello.
+    if (!/Receiving end does not exist|Could not establish connection/i.test(error instanceof Error ? error.message : String(error))) throw error;
     await chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] });
     return chrome.tabs.sendMessage(tabId, payload, { frameId: 0 });
   }
@@ -292,6 +326,26 @@ async function startReplay(recipeId: string, payload?: Record<string, unknown>, 
   return runOnTab(tab.id, recipe, state, data.payload);
 }
 
+/** Flujo SOM: arranca «Buscar» en cualquier pantalla del portal (el menú está en todas). */
+async function startFlow(payload: Record<string, unknown>, patientId: string, tabId?: number): Promise<unknown> {
+  await syncPortalScriptsSerial();
+  const flow = await getSomFlow();
+  if (!flow) return { ok: false, message: "Configura el Flujo SOM en Opciones (recorridos Buscar, Paciente nuevo y Subsecuente)." };
+  const recipe = await getRecipe(flow.buscarId);
+  if (!recipe || !(await getRecipe(flow.nuevoId)) || !(await getRecipe(flow.subsecuenteId))) {
+    return { ok: false, message: "Falta alguno de los recorridos del Flujo SOM. Revísalo en Opciones." };
+  }
+  const tabs = tabId === undefined ? await chrome.tabs.query({}) : [await chrome.tabs.get(tabId)];
+  const tab = tabs.find((item) => {
+    try { return Boolean(item.url && new URL(item.url).origin === recipe.portal.origin); } catch { return false; }
+  });
+  if (!tab?.id) return { ok: false, message: `Abre SOM (${recipe.portal.origin}) en una pestaña y vuelve a intentar.` };
+  const state: ReplayState = { recipeId: recipe.id, next: 0, patientId, review: {}, fields: {}, startedAt: Date.now(), flow: { stage: "buscar" } };
+  await setSession(replayKey(tab.id), state);
+  await chrome.tabs.update(tab.id, { active: true });
+  return runOnTab(tab.id, recipe, state, payload);
+}
+
 async function resumeReplay(tabId: number): Promise<unknown> {
   const response = await hello(tabId);
   if (response.replayBlocked) return { ok: false, message: response.replayBlocked.message };
@@ -300,7 +354,15 @@ async function resumeReplay(tabId: number): Promise<unknown> {
 }
 
 async function runOnTab(tabId: number, recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<unknown> {
-  const result = await sendToTab(tabId, { type: "replay:run", recipe, state, payload }) as SegmentResult;
+  let result: SegmentResult;
+  try {
+    result = await sendToTab(tabId, { type: "replay:run", recipe, state, payload }) as SegmentResult;
+  } catch (error) {
+    if (/message (port|channel) closed|back\/forward cache/i.test(error instanceof Error ? error.message : String(error))) {
+      return { ok: true, data: { status: "navigating", fieldsFilled: 0 } };
+    }
+    return { ok: false, message: "No fue posible ejecutar el recorrido en la pestaña del portal." };
+  }
   if (!result?.ok) return { ok: false, message: result?.message ?? "No fue posible reproducir el recorrido." };
   return { ok: true, data: { status: result.status, fieldsFilled: result.fieldsFilled ?? 0 } };
 }
@@ -441,6 +503,12 @@ function isInternalMessage(value: unknown): value is InternalMessage {
     case "router:status": case "auth:list": case "demo:run": case "fill:undo": case "portal:sync":
     case "session:hello": case "rec:get": case "rec:clear":
       return true;
+    case "rec:remove":
+      return Array.isArray(message.ids) && message.ids.every((id) => typeof id === "string");
+    case "flow:start":
+      return isObject(message.payload) && typeof message.patientId === "string" && (message.tabId === undefined || isTab(message.tabId));
+    case "replay:switch":
+      return typeof message.recipeId === "string" && isTab(message.next) && isObject(message.flow) && ["buscar", "nuevo", "subsecuente"].includes(String((message.flow as Record<string, unknown>).stage));
     case "replay:start":
       return typeof message.recipeId === "string" && (message.payload === undefined || isObject(message.payload)) && (message.patientId === undefined || typeof message.patientId === "string") && (message.tabId === undefined || isTab(message.tabId));
     case "replay:resume": case "replay:status": case "rec:start": case "rec:resume": case "rec:status":

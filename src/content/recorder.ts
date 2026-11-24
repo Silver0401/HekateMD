@@ -42,6 +42,41 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
   setCount(initialCount);
   window.__hekateRecorder = { setCount };
 
+  /** Campos donde el usuario tecleó de verdad (no calendario). */
+  const typed = new WeakSet<Element>();
+  /** Campo de fecha sin teclado: se vigila su valor tras el clic; los clics del calendario se descartan. */
+  let watch: { input: HTMLInputElement; baseline: string; clickIds: string[]; started: number; timer: number } | null = null;
+
+  const stopWatch = () => {
+    if (watch) clearInterval(watch.timer);
+    watch = null;
+  };
+  const startWatch = (input: HTMLInputElement) => {
+    if (watch?.input === input) return;
+    stopWatch();
+    const current = { input, baseline: input.value, clickIds: [] as string[], started: Date.now(), timer: 0 };
+    current.timer = window.setInterval(() => {
+      if (watch !== current) return;
+      if (Date.now() - current.started > 90_000) return stopWatch();
+      if (input.value !== current.baseline && !typed.has(input)) emitPicker(input);
+    }, 250);
+    watch = current;
+  };
+  const emitPicker = (input: HTMLInputElement) => {
+    const ids = watch?.input === input ? watch.clickIds : [];
+    stopWatch();
+    const recordedValue = input.value;
+    const format = /^\d{4}-\d{2}-\d{2}$/.test(recordedValue) ? "YYYY-MM-DD" as const : "DD/MM/YYYY" as const;
+    const existing = fields.get(input);
+    const step: DraftRecipeStep = { ...(existing ?? stepFor(input, "set")), recordedValue, widget: { type: "datepicker", format } };
+    fields.set(input, step);
+    send(step);
+    if (ids.length) void chrome.runtime.sendMessage({ type: "rec:remove", ids }).then((response: { count?: number } | undefined) => {
+      if (typeof response?.count === "number") setCount(response.count);
+    }).catch(() => undefined);
+    feedback.textContent = `«${step.label}»: fecha con calendario. Al reproducir, HEKATE elige año, mes y día sola.`;
+  };
+
   const send = (step: DraftRecipeStep) => {
     void chrome.runtime.sendMessage({ type: "rec:upsert", step }).then((response: { ok?: boolean; count?: number } | undefined) => {
       if (response?.ok && typeof response.count === "number") setCount(response.count);
@@ -54,12 +89,15 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     if (path.includes(host)) return;
     const origin = path[0];
     if (!(origin instanceof Element)) return;
+    if (isDateCandidate(origin)) startWatch(origin);
     const target = origin.closest<HTMLElement>(CLICKABLE);
     if (!target) return;
     const forcedPause = isSaveControl(target);
     const pause = forcedPause || isSubmitControl(target);
     // El clic sigue su curso: el portal guarda la sección con el paciente de prueba.
-    send({ ...stepFor(target, pause ? "checkpoint" : "click"), ...(forcedPause ? { forcedPause } : {}) });
+    const step: DraftRecipeStep = { ...stepFor(target, pause ? "checkpoint" : "click"), ...(forcedPause ? { forcedPause } : {}) };
+    if (watch && !pause) watch.clickIds.push(step.id); // posible celda del calendario
+    send(step);
     if (pause) feedback.textContent = `«${controlText(target) || "Guardar"}» quedó como pausa: al reproducir lo pulsas tú.`;
   };
 
@@ -67,6 +105,11 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     const target = event.composedPath()[0] ?? event.target;
     if (!isField(target) || (isTag(target, "INPUT") && ["submit", "button", "hidden", "image", "reset"].includes((target as HTMLInputElement).type))) return;
     if (isTag(target, "INPUT") && (target as HTMLInputElement).type === "radio" && !(target as HTMLInputElement).checked) return;
+    if (event.type === "input" && event.isTrusted && (event as InputEvent).inputType) typed.add(target);
+    if (isDateCandidate(target) && !typed.has(target) && (target.readOnly || watch?.input === target)) {
+      emitPicker(target);
+      return;
+    }
     const recordedValue = isTag(target, "INPUT") && (target as HTMLInputElement).type === "checkbox" ? (target as HTMLInputElement).checked : target.value;
     const existing = fields.get(target);
     const step = existing ? { ...existing, recordedValue } : { ...stepFor(target, "set"), recordedValue };
@@ -106,6 +149,7 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
   }
 
   function detach(): void {
+    stopWatch();
     for (const current of documents) {
       current.removeEventListener("click", onClick, true);
       current.removeEventListener("input", onValue, true);
@@ -146,7 +190,7 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
       return;
     }
     const persisted: RecipeStep[] = steps.map((draft, index) => {
-      const { recordedValue: _value, forcedPause: _forced, ...step } = draft;
+      const { recordedValue: _value, forcedPause: _forced, fieldKind: _kind, ...step } = draft;
       const row = shadow.querySelector<HTMLElement>(`[data-step="${index}"]`)!;
       if (draft.action === "set") {
         const transforms = transformsFromRow(row);
@@ -191,9 +235,14 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
 function stepFor(target: HTMLElement, action: "click" | "set" | "checkpoint"): DraftRecipeStep {
   const frame = target.ownerDocument === document ? null : target.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | HTMLFrameElement | null;
   const heading = target.ownerDocument.querySelector("h1, [aria-current=page], [role=dialog] h2");
+  const kind = action !== "set" ? undefined
+    : isTag(target, "SELECT") ? "select" as const
+    : isTag(target, "INPUT") && ["radio", "checkbox"].includes((target as HTMLInputElement).type) ? (target as HTMLInputElement).type as "radio" | "checkbox"
+    : "text" as const;
   return {
     id: randomId(),
     action,
+    ...(kind ? { fieldKind: kind } : {}),
     label: labelFor(target),
     selectors: selectorsForTarget(target),
     ...(frame ? { frameSelectors: selectorsForFrame(frame) } : {}),
@@ -215,6 +264,11 @@ function cellLabel(target: HTMLElement): string {
   return text.length > 0 && text.length <= 80 ? text : "";
 }
 
+/** Campo de texto que podría ser un calendario (solo lectura o sin teclado). */
+function isDateCandidate(value: EventTarget | null | undefined): value is HTMLInputElement {
+  return Boolean(value) && isTag(value!, "INPUT") && ["text", "search", "date", ""].includes((value as HTMLInputElement).type);
+}
+
 function isTag(value: EventTarget, tag: string): boolean {
   return "tagName" in value && String((value as Element).tagName).toUpperCase() === tag;
 }
@@ -228,7 +282,7 @@ function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   row.dataset.step = String(index);
   row.dataset.slot = "";
   const title = document.createElement("strong");
-  title.textContent = step.label;
+  title.textContent = step.widget ? `${step.label} (calendario)` : step.label;
   const preview = document.createElement("code");
   preview.textContent = String(step.recordedValue ?? "");
   const source = document.createElement("select");
@@ -239,8 +293,10 @@ function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   key.innerHTML = PAYLOAD_FIELDS.map((field) => `<option value="${field.key}">${field.label}</option>`).join("");
   const suggested = suggestedKey(step.label);
   if (typeof step.recordedValue === "boolean") source.value = "fixed"; // casillas: respuesta fija del escenario
+  else if (/correo|e-?mail/i.test(step.label)) source.value = "fixed"; // correo genérico del portal (sincorreo@…)
   else if (suggested) key.value = suggested;
-  else source.value = "skip"; // sin dato en Cronos: no preguntar
+  else if (step.fieldKind === "select" || step.fieldKind === "radio") source.value = "fixed"; // p. ej. Tipo de consulta
+  else source.value = "skip"; // texto sin dato en Cronos: no preguntar
   const extras = document.createElement("div");
   extras.className = "extras";
   extras.innerHTML = `<label class="check"><input data-upper type="checkbox" /> MAYÚSCULAS</label>

@@ -35,6 +35,14 @@ export interface RecipeStep {
   source?: ValueSource;
   transforms?: TransformSpec[];
   condition?: StepCondition;
+  /** Campo que no acepta teclado: la fecha se elige en el calendario del portal (año → mes → día). */
+  widget?: DateWidget;
+}
+
+export interface DateWidget {
+  type: "datepicker";
+  /** Formato que deja el calendario en el campo; sirve de respaldo si no se puede operar el calendario. */
+  format?: "DD/MM/YYYY" | "YYYY-MM-DD";
 }
 
 export interface Recipe {
@@ -55,6 +63,8 @@ export interface DraftRecipeStep extends Omit<RecipeStep, "source"> {
   recordedValue?: string | boolean;
   /** Botón con texto de guardar/enviar: siempre pausa, el usuario no puede automatizarlo. */
   forcedPause?: boolean;
+  /** Tipo de control grabado (solo para sugerir la fuente en la revisión; no se guarda). */
+  fieldKind?: "select" | "radio" | "checkbox" | "text";
 }
 
 export interface Transform {

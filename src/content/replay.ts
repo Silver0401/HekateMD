@@ -1,12 +1,14 @@
 import { dispatchEvents, setNativeChecked, setNativeValue, type UndoEntry } from "../connectors/learned-fill";
 import { resolveFrame, resolveTarget } from "../connectors/selectors";
 import type { FieldFillResult } from "../connectors/types";
-import { applyTransforms, conditionMatches } from "../recipes/recipe";
+import { applyTransforms, conditionMatches, toIsoDate } from "../recipes/recipe";
 import type { Recipe, RecipeStep } from "../recipes/types";
 import { isSaveControl } from "../connectors/save-controls";
 import { matchOption } from "../recipes/options";
 import { randomId } from "../shared/random-id";
-import type { ReplayState, ReviewState, SegmentResult } from "../shared/session";
+import type { ReplayFlow, ReplayState, ReviewState, SegmentResult } from "../shared/session";
+import { fillDatePicker } from "./datepicker";
+import { branchAfterSearch } from "./som-branch";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -27,7 +29,7 @@ export function runReplay(recipe: Recipe, state: ReplayState, payload: Record<st
   return activeRun;
 }
 
-async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
+export async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
   const undo: UndoEntry[] = [];
   const review = { ...state.review };
   const fields: Record<string, FieldFillResult> = { ...state.fields };
@@ -48,9 +50,16 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
     return transactionId;
   };
 
+  let flow: ReplayFlow | undefined = state.flow;
+  const inSearch = flow?.stage === "buscar";
+
   for (let index = state.next; index < recipe.steps.length; index += 1) {
     if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
     const step = recipe.steps[index]!;
+    // Tras «Permitir sin MDA» u otra pausa del flujo, el primer paso espera a que el usuario llegue a la pantalla.
+    const waitingFirst = Boolean(flow?.waitFirst) && index === state.next;
+    const timeout = waitingFirst ? 600_000 : recipe.timeoutMs;
+    const removeBanner = waitingFirst ? waitBanner(step.label) : () => undefined;
     if (!conditionMatches(step.condition, payload)) {
       await progress({ next: index + 1 });
       continue;
@@ -59,12 +68,14 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
     while (!completed) {
       try {
         if (step.action === "checkpoint") {
-          const root = await waitForRoot(step, recipe.timeoutMs);
-          const target = await waitForTarget(step, root, undefined, recipe.timeoutMs);
+          const root = await waitForRoot(step, timeout);
+          const target = await waitForTarget(step, root, undefined, timeout);
           await progress({ next: index + 1 });
           const transactionId = await finishUndo();
-          const isLast = recipe.steps.slice(index + 1).every((next) => !conditionMatches(next.condition, payload));
-          const auto = Boolean(recipe.autoSave) && failuresInSection === 0;
+          // En «Buscar» el último botón no termina: tras los resultados viene la rama.
+          const isLast = !inSearch && recipe.steps.slice(index + 1).every((next) => !conditionMatches(next.condition, payload));
+          // En el Flujo SOM todo es automático (con 3 s para detener), salvo que algo haya fallado en la sección.
+          const auto = (Boolean(recipe.autoSave) || Boolean(flow)) && failuresInSection === 0;
           if (isLast) {
             await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
             showReview(recipe, review, false, step.label, target);
@@ -72,7 +83,7 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
             return { ok: true, status: "done", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
           }
           const following = recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
-          showCheckpoint(index, step, target, following, () => void runReplay(recipe, { ...state, next: index + 1, review, fields }, payload));
+          showCheckpoint(index, step, target, following, () => void runReplay(recipe, { ...state, ...(flow ? { flow } : {}), next: index + 1, review, fields }, payload));
           if (auto) {
             void countdown(step.label).then((go) => { if (go) target.click(); });
           }
@@ -93,17 +104,43 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
           completed = true;
           continue;
         }
+        const forcedDate = step.action === "set" && Boolean(flow?.forced) && step.source?.type === "patient" && step.source.key === "fechaNacimiento";
+        if (step.action === "set" && (step.widget || forcedDate)) {
+          const root = await waitForRoot(step, timeout);
+          target = await waitForTarget({ ...step, action: "click" }, root, undefined, timeout);
+          removeBanner();
+          const raw = forcedDate ? askForcedDate(payload.fechaNacimiento)
+            : step.source?.type === "patient" ? payload[step.source.key]
+            : step.source?.type === "fixed" ? step.source.value
+            : askValue(step, target);
+          const iso = toIsoDate(raw);
+          if (!iso) throw new Error(forcedDate ? "No se capturó la fecha a registrar." : "La fecha no es válida (usa AAAA-MM-DD o DD/MM/AAAA).");
+          await progress({ next: index + 1 });
+          undo.push({ field: target as Field, value: (target as Field).value });
+          if (step.widget) await fillDatePicker(target as HTMLInputElement, iso, step.widget.format);
+          else setField(target, applyTransforms(iso, step.transforms), undo);
+          filledHere += 1;
+          await record(step, forcedDate || step.source?.type === "prompt" ? "missing" : step.source?.type === "patient" ? "direct" : "derived", "filled");
+          completed = true;
+          continue;
+        }
         if (step.action === "set" && step.source?.type === "prompt") {
           // Primero el campo, para poder mostrar las opciones del combo al preguntar.
-          const root = await waitForRoot(step, recipe.timeoutMs);
-          target = await waitForTarget({ ...step, action: "click" }, root, undefined, recipe.timeoutMs);
+          const root = await waitForRoot(step, timeout);
+          target = await waitForTarget({ ...step, action: "click" }, root, undefined, timeout);
           value = askValue(step, target);
           if (value === undefined) throw new Error("No se capturó un valor para esta ranura.");
         } else {
           value = step.action === "set" ? valueFor(step, payload) : undefined;
           if (step.action === "set" && value === undefined) throw new Error("No hay un valor disponible para esta ranura.");
-          const root = await waitForRoot(step, recipe.timeoutMs);
-          target = await waitForTarget(step, root, value, recipe.timeoutMs);
+          const root = await waitForRoot(step, timeout);
+          target = await waitForTarget(step, root, value, timeout);
+        }
+        removeBanner();
+        if (waitingFirst && flow) {
+          // Ya llegó la pantalla: a partir de aquí, tiempos normales aunque el portal recargue.
+          flow = { ...flow, waitFirst: false };
+          await chrome.runtime.sendMessage({ type: "replay:switch", recipeId: recipe.id, next: index, flow }).catch(() => undefined);
         }
         if (step.action === "click" && isSaveControl(target)) {
           throw new Error("Este botón guarda o envía el formulario: HEKATE no lo pulsa. Márcalo como pausa en el recorrido.");
@@ -120,6 +157,7 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
         }
         completed = true;
       } catch (error) {
+        removeBanner();
         if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
         await progress({ next: index });
         failuresInSection += 1;
@@ -138,6 +176,10 @@ async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<st
     }
   }
 
+  if (inSearch) {
+    await finishUndo();
+    return branchAfterSearch({ ...state, ...(flow ? { flow } : {}), review, fields }, payload, () => unloading);
+  }
   const transactionId = await finishUndo();
   await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
   showReview(recipe, review, false);
@@ -158,6 +200,30 @@ function askValue(step: RecipeStep, target: HTMLElement): unknown {
   }
   const answer = window.prompt(`Valor para ${step.label}${hint}`);
   return answer === null || answer.trim() === "" ? undefined : applyTransforms(answer.trim(), step.transforms);
+}
+
+/** Paciente al que SOM exige monedero: la fecha a registrar la decide el usuario; HEKATE no la inventa. */
+function askForcedDate(real: unknown): string | undefined {
+  const iso = toIsoDate(real);
+  const shown = iso ? iso.split("-").reverse().join("/") : "";
+  const answer = window.prompt(
+    "SOM ya tiene a este paciente y le exige el Monedero del Ahorro.\n" +
+    "Escribe la fecha de nacimiento que vas a registrar (DD/MM/AAAA). HEKATE usa exactamente lo que escribas.",
+    shown
+  );
+  return answer === null || !answer.trim() ? undefined : answer.trim();
+}
+
+function waitBanner(label: string): () => void {
+  document.querySelector("#hekate-replay-wait")?.remove();
+  const host = document.createElement("div");
+  host.id = "hekate-replay-wait";
+  host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>HEKATE espera</h1><p></p></aside>`;
+  shadow.querySelector("p")!.textContent = `Resuelve lo pendiente en el portal. En cuanto aparezca «${label}», HEKATE sigue sola.`;
+  document.documentElement.append(host);
+  return () => host.remove();
 }
 
 function valueFor(step: RecipeStep, payload: Record<string, unknown>): unknown {
@@ -185,9 +251,16 @@ async function waitForRoot(step: RecipeStep, timeoutMs: number): Promise<Documen
 }
 
 async function waitForTarget(step: RecipeStep, root: Document, value: unknown, timeoutMs: number): Promise<HTMLElement> {
+  let hiddenSince = 0;
   return waitFor(() => {
     const target = resolveTarget(step.selectors, root);
-    if (!target || !actionable(target)) return null;
+    if (!target) return null;
+    if (!actionable(target)) {
+      // Enlace de un menú desplegable que solo se muestra con el mouse encima: el clic programático funciona igual.
+      if (step.action !== "click" || !isTag(target, "A") || !target.getAttribute("href")) return null;
+      hiddenSince ||= Date.now();
+      return Date.now() - hiddenSince > 2_500 ? target : null;
+    }
     if (step.action === "set" && isTag(target, "SELECT") && !matchOption(Array.from((target as HTMLSelectElement).options), String(value))) return null;
     return target;
   }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.").catch(() => {
@@ -236,7 +309,7 @@ function actionable(element: HTMLElement): boolean {
   return !disabled && style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
 }
 
-function click(element: HTMLElement): void {
+export function click(element: HTMLElement): void {
   const view = element.ownerDocument.defaultView!;
   const pointer = (type: string) => element.dispatchEvent(new view.PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
   const mouse = (type: string) => element.dispatchEvent(new view.MouseEvent(type, { bubbles: true, button: 0 }));
@@ -413,7 +486,7 @@ function countdown(label: string, seconds = 3): Promise<boolean> {
   });
 }
 
-function panelStyles(): string {
+export function panelStyles(): string {
   return "<style>aside{width:min(360px,calc(100vw - 24px));max-height:70vh;overflow:auto;padding:16px;border:1px solid #9fc3c9;border-radius:10px;background:#fff;box-shadow:0 12px 32px #0003;color:#13323a;font:14px/1.4 system-ui}h1{font-size:17px;margin:0 0 6px}ul{padding:0;list-style:none}li{margin:6px 0;padding-left:9px;border-left:4px solid}li[data-state=direct]{border-color:#398553}li[data-state=derived]{border-color:#c28622}li[data-state=missing]{border-color:#b83b31}button{width:100%;margin-top:6px;padding:8px;border:1px solid #9fb4b9;border-radius:6px;background:#f2f7f7;font:inherit;font-weight:700;cursor:pointer}</style>";
 }
 

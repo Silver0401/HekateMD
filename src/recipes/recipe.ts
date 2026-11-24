@@ -50,7 +50,8 @@ function isStep(value: unknown): boolean {
   if (!record(value) || typeof value.id !== "string" || !["click", "set", "checkpoint"].includes(String(value.action)) || typeof value.label !== "string") return false;
   if (!selectors(value.selectors) || (value.frameSelectors !== undefined && !selectors(value.frameSelectors))) return false;
   if (!record(value.page) || typeof value.page.origin !== "string" || typeof value.page.path !== "string") return false;
-  if (value.action === "click" || value.action === "checkpoint") return value.source === undefined;
+  if (value.action === "click" || value.action === "checkpoint") return value.source === undefined && value.widget === undefined;
+  if (value.widget !== undefined && !(record(value.widget) && value.widget.type === "datepicker" && (value.widget.format === undefined || ["DD/MM/YYYY", "YYYY-MM-DD"].includes(String(value.widget.format))))) return false;
   if (!record(value.source) || !["patient", "fixed", "prompt", "skip"].includes(String(value.source.type))) return false;
   if (value.source.type === "patient" && !isLearnableFieldKey(value.source.key)) return false;
   if (value.source.type === "fixed" && !["string", "boolean"].includes(typeof value.source.value)) return false;
@@ -75,11 +76,26 @@ function selectors(value: unknown): value is SelectorRef[] {
 }
 
 function parseDate(value: unknown): Date | null {
-  const text = String(value);
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
-  if (!match) return null;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return Number.isNaN(date.getTime()) ? null : date;
+  const iso = toIsoDate(value);
+  if (!iso) return null;
+  const [year, month, day] = iso.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+/** AAAA-MM-DD (también con hora ISO) o DD/MM/AAAA → AAAA-MM-DD; null si no es una fecha válida. */
+export function toIsoDate(value: unknown): string | null {
+  const text = String(value ?? "").trim();
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
+  let parts: [number, number, number] | null = match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  if (!parts) {
+    match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
+    if (match) parts = [Number(match[3]), Number(match[2]), Number(match[1])];
+  }
+  if (!parts) return null;
+  const [year, month, day] = parts;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function record(value: unknown): value is Record<string, any> {

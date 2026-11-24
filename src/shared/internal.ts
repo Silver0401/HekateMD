@@ -1,7 +1,7 @@
 import type { AppId } from "../apps/registry";
 import type { RouterRequest } from "./protocol";
 import type { DraftRecipeStep } from "../recipes/types";
-import type { ReplayState } from "./session";
+import type { ReplayFlow, ReplayState } from "./session";
 
 export type InternalMessage =
   | { type: "router:status" }
@@ -13,11 +13,14 @@ export type InternalMessage =
   | { type: "replay:status"; tabId: number }
   | { type: "replay:progress"; next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string }
   | { type: "replay:finish"; aborted?: boolean }
+  | { type: "replay:switch"; recipeId: string; next: number; flow: ReplayFlow }
+  | { type: "flow:start"; payload: Record<string, unknown>; patientId: string; tabId?: number }
   | { type: "rec:start"; tabId: number }
   | { type: "rec:resume"; tabId: number }
   | { type: "rec:status"; tabId: number }
   | { type: "rec:upsert"; step: DraftRecipeStep }
   | { type: "rec:get" }
+  | { type: "rec:remove"; ids: string[] }
   | { type: "rec:clear" }
   | { type: "session:hello" }
   | { type: "portal:sync" }

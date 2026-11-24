@@ -3,6 +3,7 @@ import "./styles.css";
 import { getCronosPatient, listCronosPatients, type HekatePatientDetail, type HekatePatientSummary } from "../cronos/client";
 import { listLearnedConnectors, toPublicConnector, type PublicLearnedConnector } from "../connectors/learned-store";
 import { listRecipes } from "../recipes/store";
+import { SOM_FLOW_ID, getSomFlow } from "../recipes/som-flow";
 import type { Recipe } from "../recipes/types";
 
 const patientsElement = document.querySelector<HTMLUListElement>("#patients")!;
@@ -69,6 +70,7 @@ async function loadDetail(id: string, button: HTMLButtonElement): Promise<void> 
 async function renderDetail(value: HekatePatientDetail): Promise<void> {
   const connectors = (await listLearnedConnectors()).map(toPublicConnector);
   const recipes = await listRecipes();
+  const flow = await getSomFlow();
   const diagnoses = value.latestNote?.diagnoses.map((diagnosis) =>
     diagnosis.cie ? `${diagnosis.name} (${diagnosis.cie})` : diagnosis.name
   ).join(", ") ?? "Sin diagnósticos en la última nota";
@@ -78,7 +80,7 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
       <div><span>${escapeHtml(value.patient.birthDate || "Sin fecha")}</span><span>${escapeHtml(value.patient.sex || "Sin sexo")}</span></div>
     </header>
     <section class="clinical-card">
-      <div class="section-heading"><div><p>Última evolución</p><h3>${escapeHtml(diagnoses)}</h3></div>${fillControls(connectors, recipes)}</div>
+      <div class="section-heading"><div><p>Última evolución</p><h3>${escapeHtml(diagnoses)}</h3></div>${fillControls(connectors, recipes, Boolean(flow))}</div>
       <p class="note-text">${escapeHtml(value.latestNote?.text || "No hay nota de evolución disponible.")}</p>
       <p id="fill-feedback" class="feedback" role="status" aria-live="polite"></p>
     </section>
@@ -108,9 +110,9 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
   }));
 }
 
-function fillControls(connectors: PublicLearnedConnector[], recipes: Recipe[]): string {
+function fillControls(connectors: PublicLearnedConnector[], recipes: Recipe[], flow: boolean): string {
   if (!connectors.length && !recipes.length) return '<span class="no-connectors">Aprende o graba un formulario desde el popup</span>';
-  return `<div class="fill-controls">${connectors.length ? `<label>Formulario<select id="connector-select">${connectors.map((connector) => `<option value="${escapeHtml(connector.id)}">${escapeHtml(connector.name)} · ${escapeHtml(connector.host)}</option>`).join("")}</select></label><button id="fill-form" class="primary" type="button">Rellenar</button>` : ""}${recipes.length ? `<label>Portal y escenario<select id="recipe-select">${recipes.map((recipe) => `<option value="${escapeHtml(recipe.id)}">${escapeHtml(new URL(recipe.portal.origin).host)} · ${escapeHtml(recipe.name)}</option>`).join("")}</select></label><button id="replay-recipe" class="primary" type="button">Reproducir</button>` : ""}</div>`;
+  return `<div class="fill-controls">${connectors.length ? `<label>Formulario<select id="connector-select">${connectors.map((connector) => `<option value="${escapeHtml(connector.id)}">${escapeHtml(connector.name)} · ${escapeHtml(connector.host)}</option>`).join("")}</select></label><button id="fill-form" class="primary" type="button">Rellenar</button>` : ""}${recipes.length ? `<label>Portal y escenario<select id="recipe-select">${flow ? `<option value="${SOM_FLOW_ID}">Flujo SOM completo (buscar → nuevo o subsecuente)</option>` : ""}${recipes.map((recipe) => `<option value="${escapeHtml(recipe.id)}">${escapeHtml(new URL(recipe.portal.origin).host)} · ${escapeHtml(recipe.name)}</option>`).join("")}</select></label><button id="replay-recipe" class="primary" type="button">Reproducir</button>` : ""}</div>`;
 }
 
 async function fillPortal(target: string): Promise<void> {
@@ -135,12 +137,16 @@ async function replayPortal(recipeId: string): Promise<void> {
   if (!detail || !recipeId) return;
   const feedback = detailElement.querySelector<HTMLParagraphElement>("#fill-feedback")!;
   feedback.textContent = "Reproduciendo recorrido en el portal…";
-  const response = await chrome.runtime.sendMessage({ type: "replay:start", recipeId, payload: patientPayload(detail), patientId: detail.patient.id });
+  const response = recipeId === SOM_FLOW_ID
+    ? await chrome.runtime.sendMessage({ type: "flow:start", payload: patientPayload(detail), patientId: detail.patient.id })
+    : await chrome.runtime.sendMessage({ type: "replay:start", recipeId, payload: patientPayload(detail), patientId: detail.patient.id });
   if (!response.ok) {
     feedback.textContent = response.message ?? "No fue posible reproducir el recorrido.";
     return;
   }
-  feedback.textContent = response.data.status === "checkpoint"
+  feedback.textContent = recipeId === SOM_FLOW_ID
+    ? "Flujo SOM en marcha en el portal. Deja esta pestaña abierta."
+    : response.data.status === "checkpoint"
     ? `${response.data.fieldsFilled} campos listos. Ve al portal, revisa la sección y pulsa Guardar tú; HEKATE sigue en la pantalla siguiente. Deja esta pestaña abierta.`
     : `${response.data.fieldsFilled} campos preparados. Revisa el portal y guarda manualmente.`;
 }

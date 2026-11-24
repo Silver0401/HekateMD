@@ -59,6 +59,18 @@
         <div id="recipes" class="connector-list"></div>
       </section>
 
+      <section class="connector-settings" aria-labelledby="flow-title">
+        <div class="section-heading">
+          <div><h2 id="flow-title">Flujo SOM</h2><p>Busca al paciente en SOM y elige solo: con monedero → Subsecuente; no registrado o con monedero obligatorio → Paciente nuevo; «Permitir sin MDA» → te deja resolverlo y sigue en la consulta. Todo el flujo guarda solo (3 s para detener).</p></div>
+        </div>
+        <form id="flow-form" class="flow-form">
+          <label>1 · Buscar (desde el menú hasta la lupa)<select id="flow-buscar"></select></label>
+          <label>2 · Paciente nuevo (desde el botón Nuevo hasta guardar la consulta)<select id="flow-nuevo"></select></label>
+          <label>3 · Subsecuente (desde la pantalla de consulta)<select id="flow-subsecuente"></select></label>
+          <div class="connector-tools"><button class="primary" type="submit">Guardar flujo</button><button id="flow-clear" class="secondary" type="button">Quitar flujo</button></div>
+        </form>
+      </section>
+
       <aside class="security-note">
         <h2>Seguridad local</h2>
         <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE consulta datos a Cronos (a través del Apps Script o directo al backend) solo cuando abres la vista clínica; no guarda pacientes, notas ni recetas.</p>

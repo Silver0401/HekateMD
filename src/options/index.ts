@@ -6,6 +6,7 @@ import { redeemCronosCode } from "../cronos/client";
 import { clearCronosSession, getCronosSession, normalizeRelayUrl, type CronosEnvironment } from "../cronos/session-store";
 import { importRecipes, listRecipes, removeRecipe, saveRecipe } from "../recipes/store";
 import type { Recipe } from "../recipes/types";
+import { getSomFlow, setSomFlow } from "../recipes/som-flow";
 
 const RELAY_URL_KEY = "cronos-relay-url";
 
@@ -19,6 +20,8 @@ void renderConnectors();
 void renderCronosLink();
 void restoreRelayUrl();
 void renderRecipes();
+document.querySelector<HTMLFormElement>("#flow-form")!.addEventListener("submit", (event) => void saveFlow(event));
+document.querySelector("#flow-clear")!.addEventListener("click", () => void clearFlow());
 
 document.querySelector("#export-connectors")!.addEventListener("click", () => void exportConnectors());
 document.querySelector<HTMLInputElement>("#import-connectors")!.addEventListener("change", (event) => void importConnectors(event));
@@ -184,12 +187,42 @@ async function importConnectors(event: Event): Promise<void> {
 }
 
 async function renderRecipes(): Promise<void> {
+  void renderFlow();
   const recipes = await listRecipes();
   if (!recipes.length) {
     recipesContainer.innerHTML = '<p class="empty-state">Todavía no hay recorridos grabados.</p>';
     return;
   }
   recipesContainer.replaceChildren(...recipes.map(recipeRow));
+}
+
+const FLOW_FIELDS = [["flow-buscar", "buscarId", /busca/i], ["flow-nuevo", "nuevoId", /nuevo|alta/i], ["flow-subsecuente", "subsecuenteId", /subsecuente|consulta/i]] as const;
+
+async function renderFlow(): Promise<void> {
+  const recipes = await listRecipes();
+  const flow = await getSomFlow();
+  for (const [id, key, hint] of FLOW_FIELDS) {
+    const select = document.querySelector<HTMLSelectElement>(`#${id}`)!;
+    select.replaceChildren(new Option("— Elige un recorrido —", ""), ...recipes.map((recipe) => new Option(`${recipe.name} · ${recipe.steps.length} pasos`, recipe.id)));
+    select.value = flow?.[key] && recipes.some((recipe) => recipe.id === flow[key]) ? flow[key] : recipes.find((recipe) => hint.test(recipe.name))?.id ?? "";
+  }
+}
+
+async function saveFlow(event: SubmitEvent): Promise<void> {
+  event.preventDefault();
+  const [buscarId, nuevoId, subsecuenteId] = FLOW_FIELDS.map(([id]) => document.querySelector<HTMLSelectElement>(`#${id}`)!.value);
+  if (!buscarId || !nuevoId || !subsecuenteId) {
+    feedback.textContent = "Elige los tres recorridos del Flujo SOM.";
+    return;
+  }
+  await setSomFlow({ buscarId, nuevoId, subsecuenteId });
+  feedback.textContent = "Flujo SOM guardado. En Pacientes de Cronos elige «Flujo SOM completo».";
+}
+
+async function clearFlow(): Promise<void> {
+  await setSomFlow(null);
+  feedback.textContent = "Flujo SOM quitado.";
+  await renderFlow();
 }
 
 function recipeRow(recipe: Recipe): HTMLElement {

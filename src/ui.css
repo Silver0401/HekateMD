@@ -94,3 +94,6 @@ input, select { width: 100%; min-height: 2.5rem; padding: .6rem .7rem; border: 1
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+.flow-form { display: grid; gap: 10px; }
+.flow-form label { display: grid; gap: 4px; font-weight: 700; }

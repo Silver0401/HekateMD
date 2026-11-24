@@ -1,0 +1,201 @@
+import { controlText } from "../connectors/save-controls";
+import {
+  MDA_PATTERN, NOT_FOUND_PATTERN, PERMIT_PATTERN, classifyCard, decideSearch, getSomFlow, nameTokens, normalizeSom, textHasName,
+  type CardInfo, type CardKind
+} from "../recipes/som-flow";
+import type { Recipe } from "../recipes/types";
+import type { ReplayFlow, ReplayState, SegmentResult } from "../shared/session";
+import { click, panelStyles, runSegment } from "./replay";
+
+interface FoundCard { element: HTMLElement; info: CardInfo; consulta: HTMLElement | null }
+
+type Choice = { kind: CardKind; index: number } | { kind: "new" } | { kind: "manual" } | { kind: "stop" };
+
+/**
+ * Pantalla de resultados del buscador de SOM: elige la rama del Flujo SOM y
+ * sigue con el recorrido correspondiente en la misma ejecución.
+ */
+export async function branchAfterSearch(state: ReplayState, payload: Record<string, unknown>, isUnloading: () => boolean): Promise<SegmentResult> {
+  const config = await getSomFlow();
+  if (!config) return stop("Falta configurar el Flujo SOM en Opciones.");
+
+  let found: FoundCard[] = [];
+  let decision = null as ReturnType<typeof decideSearch>;
+  const started = Date.now();
+  while (Date.now() - started < 12_000) {
+    if (isUnloading()) return { ok: true, status: "navigating" };
+    found = collectCards(payload);
+    decision = decideSearch(found.map((card) => card.info), payload, notFoundShown());
+    if (decision) break;
+    await sleep(400);
+  }
+  if (isUnloading()) return { ok: true, status: "navigating" };
+
+  // Nunca se registra un paciente nuevo por tiempo agotado: duplicaría el expediente.
+  const choice: Choice = decision && decision.kind !== "ask" ? decision : await askBranch(found, decision?.kind === "ask" ? decision.indexes : found.map((_, index) => index));
+
+  if (choice.kind === "stop") return stop("Reproducción detenida en el buscador.");
+  if (choice.kind === "new" || choice.kind === "forced") {
+    toast(choice.kind === "new" ? "Paciente no registrado en SOM → alta de paciente nuevo." : "SOM exige monedero a este expediente → alta nueva; tú decides la fecha.");
+    return switchTo(config.nuevoId, 0, { stage: "nuevo", ...(choice.kind === "forced" ? { forced: true } : {}) }, state, payload);
+  }
+  if (choice.kind === "manual" || choice.kind === "permit") {
+    if (choice.kind === "permit") found[choice.index]!.element.style.outline = "4px solid #c28622";
+    toast(choice.kind === "permit"
+      ? "Este paciente tiene «Permitir sin MDA». Resuélvelo tú y entra a ConsultaMedica: HEKATE sigue en la consulta."
+      : "Abre tú la consulta del paciente: HEKATE sigue en cuanto aparezca.", 10_000);
+    return switchTo(config.subsecuenteId, null, { stage: "subsecuente", waitFirst: true }, state, payload);
+  }
+
+  const card = found[choice.index]!;
+  if (!card.consulta) return stop("No encontré el botón ConsultaMedica en la tarjeta del paciente.");
+  toast("Paciente con monedero → ConsultaMedica.");
+  const response = await switchState(config.subsecuenteId, null, { stage: "subsecuente" });
+  if (!response) return stop("No se encontró el recorrido Subsecuente. Revisa el Flujo SOM en Opciones.");
+  card.consulta.scrollIntoView({ block: "center" });
+  click(card.consulta);
+  await sleep(1_200);
+  if (isUnloading()) return { ok: true, status: "navigating" };
+  return runSegment(response.recipe, { ...response.state, review: state.review, fields: state.fields }, payload);
+}
+
+async function switchTo(recipeId: string, next: number | null, flow: ReplayFlow, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
+  const response = await switchState(recipeId, next, flow);
+  if (!response) return stop("No se encontró el recorrido de la rama. Revisa el Flujo SOM en Opciones.");
+  return runSegment(response.recipe, { ...response.state, review: state.review, fields: state.fields }, payload);
+}
+
+/** `next: null` = saltar los clics iniciales en ConsultaMedica (ya los hizo el flujo o el usuario). */
+async function switchState(recipeId: string, next: number | null, flow: ReplayFlow): Promise<{ recipe: Recipe; state: ReplayState } | null> {
+  let response = await chrome.runtime.sendMessage({ type: "replay:switch", recipeId, next: next ?? 0, flow }) as { ok?: boolean; recipe?: Recipe; state?: ReplayState } | undefined;
+  if (!response?.ok || !response.recipe || !response.state) return null;
+  if (next === null) {
+    const skip = leadingConsultaSteps(response.recipe);
+    if (skip) {
+      response = await chrome.runtime.sendMessage({ type: "replay:switch", recipeId, next: skip, flow }) as typeof response;
+      if (!response?.ok || !response.recipe || !response.state) return null;
+    }
+  }
+  return { recipe: response.recipe, state: response.state };
+}
+
+function leadingConsultaSteps(recipe: Recipe): number {
+  let count = 0;
+  while (recipe.steps[count] && recipe.steps[count]!.action !== "set" && /CONSULTA/.test(normalizeSom(recipe.steps[count]!.label).replace(/\s/g, ""))) count += 1;
+  return count;
+}
+
+/* ---------- Lectura de la página de resultados ---------- */
+
+function collectCards(payload: Record<string, unknown>): FoundCard[] {
+  const tokens = nameTokens(payload);
+  const all = Array.from(document.body.querySelectorAll<HTMLElement>("*")).filter((element) => !element.closest("[id^=hekate-]") && visible(element));
+  const controls = all.filter(isConsultaControl);
+  const nameElements = tokens.length
+    ? all.filter((element) => textHasName(element.textContent ?? "", tokens) && !Array.from(element.children).some((child) => textHasName(child.textContent ?? "", tokens)))
+    : [];
+  const hasAnchor = (element: HTMLElement) => controls.some((control) => element.contains(control)) || MDA_PATTERN.test(normalizeSom(element.innerText)) || PERMIT_PATTERN.test(normalizeSom(element.innerText));
+  const hasSearchFields = (element: HTMLElement) => Array.from(element.querySelectorAll<HTMLElement>("input[type=text], input:not([type]), input[type=search], select, textarea")).some(visible);
+
+  const cards: HTMLElement[] = [];
+  for (const nameElement of nameElements) {
+    let card = nameElement;
+    while (!hasAnchor(card)) {
+      const parent = card.parentElement;
+      if (!parent || parent === document.body || hasSearchFields(parent)) break;
+      if (nameElements.some((other) => other !== nameElement && parent.contains(other))) break;
+      card = parent;
+    }
+    if (!cards.includes(card)) cards.push(card);
+  }
+  // Resultados de otras personas: también cuentan (para no registrar a ciegas).
+  for (const control of controls) {
+    if (cards.some((card) => card.contains(control))) continue;
+    let card: HTMLElement = control;
+    while (card.parentElement && card.parentElement !== document.body && !hasSearchFields(card.parentElement) && controls.filter((other) => card.parentElement!.contains(other)).length === 1) card = card.parentElement;
+    cards.push(card);
+  }
+  return cards.map((element) => {
+    const text = element.innerText;
+    const normalized = normalizeSom(text);
+    return {
+      element,
+      info: { text, mda: MDA_PATTERN.test(normalized), permit: PERMIT_PATTERN.test(normalized) },
+      consulta: controls.find((control) => element.contains(control)) ?? null
+    };
+  });
+}
+
+function isConsultaControl(element: HTMLElement): boolean {
+  const tag = element.tagName;
+  const isControl = tag === "A" || tag === "BUTTON" || (tag === "INPUT" && ["image", "submit", "button"].includes((element as HTMLInputElement).type));
+  if (!isControl) return false;
+  const text = normalizeSom(`${controlText(element)} ${element.textContent ?? ""} ${element.id}`).replace(/\s/g, "");
+  return text.includes("CONSULTA") && !PERMIT_PATTERN.test(normalizeSom(element.textContent ?? ""));
+}
+
+function notFoundShown(): boolean {
+  return NOT_FOUND_PATTERN.test(normalizeSom(document.body.innerText));
+}
+
+function visible(element: HTMLElement): boolean {
+  return typeof element.checkVisibility === "function" ? element.checkVisibility() : element.getClientRects().length > 0;
+}
+
+/* ---------- Interfaz ---------- */
+
+function askBranch(cards: FoundCard[], indexes: number[]): Promise<Choice> {
+  document.querySelector("#hekate-som-branch")?.remove();
+  const host = document.createElement("div");
+  host.id = "hekate-som-branch";
+  host.style.cssText = "position:fixed;inset:12px 12px auto auto;z-index:2147483647";
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `${panelStyles()}<aside role="alertdialog"><h1>¿Cuál es el paciente?</h1><p data-reason></p><ol></ol><button data-choice="new">Registrar paciente nuevo</button><button data-choice="manual">Ya abrí yo la consulta (o la abro)</button><button data-choice="stop">Terminar</button></aside>`;
+  shadow.querySelector("[data-reason]")!.textContent = indexes.length
+    ? "Hay varios resultados o ninguno coincide exacto con nombre y fecha de Cronos. Elige la tarjeta correcta (marcada en la página) o cómo seguir."
+    : "No vi resultados ni el aviso de «no encontrado». Revisa la página y elige cómo seguir.";
+  const list = shadow.querySelector("ol")!;
+  for (const index of indexes) {
+    const card = cards[index]!;
+    card.element.style.outline = "3px dashed #0d5266";
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.dataset.card = String(index);
+    button.textContent = card.info.text.replace(/\s+/g, " ").trim().slice(0, 140);
+    item.append(button);
+    list.append(item);
+  }
+  document.documentElement.append(host);
+  return new Promise((resolve) => shadow.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest("button");
+    if (!button) return;
+    for (const index of indexes) cards[index]!.element.style.outline = "";
+    host.remove();
+    if (button.dataset.card !== undefined) {
+      const index = Number(button.dataset.card);
+      resolve({ kind: classifyCard(cards[index]!.info), index });
+      return;
+    }
+    resolve({ kind: button.dataset.choice as "new" | "manual" | "stop" });
+  }));
+}
+
+function toast(message: string, ms = 4_000): void {
+  document.querySelector("#hekate-som-toast")?.remove();
+  const host = document.createElement("div");
+  host.id = "hekate-som-toast";
+  host.style.cssText = "position:fixed;inset:12px auto auto 12px;z-index:2147483647";
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>Flujo SOM</h1><p></p></aside>`;
+  shadow.querySelector("p")!.textContent = message;
+  document.documentElement.append(host);
+  setTimeout(() => host.remove(), ms);
+}
+
+async function stop(message: string): Promise<SegmentResult> {
+  await chrome.runtime.sendMessage({ type: "replay:finish", aborted: true }).catch(() => undefined);
+  toast(message, 8_000);
+  return { ok: false, status: "aborted", message };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

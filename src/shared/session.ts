@@ -1,5 +1,6 @@
 import type { FieldFillResult } from "../connectors/types";
 import type { DraftRecipeStep, Recipe } from "../recipes/types";
+import type { FlowStage } from "../recipes/som-flow";
 
 /**
  * Estado de grabación/reproducción por pestaña. Vive en `chrome.storage.session`
@@ -17,6 +18,15 @@ export interface ReplayState {
   review: Record<string, { label: string; state: ReviewState }>;
   fields: Record<string, FieldFillResult>;
   startedAt: number;
+  /** Flujo SOM: etapa actual y, en paciente forzado a monedero, la fecha la decide el usuario. */
+  flow?: ReplayFlow;
+}
+
+export interface ReplayFlow {
+  stage: FlowStage;
+  forced?: boolean;
+  /** El primer paso espera sin límite práctico (el usuario resuelve algo antes en el portal). */
+  waitFirst?: boolean;
 }
 
 export interface RecordingState {
