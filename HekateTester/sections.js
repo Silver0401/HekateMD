@@ -6,16 +6,20 @@ const checks = (prefix, labels) => labels.map((label, index) => ({ name: `chk${p
 
 export const SECTIONS = [
   {
+    // Alta de paciente nuevo: nombre, apellidos y fecha llegan llenos (de la ventana de datos básicos).
     id: "identificacion",
     title: "Datos de identificación",
-    kind: "fields",
-    phoneModal: true,
+    kind: "identificacion",
+    fixed: [
+      { name: "txtNombre", label: "Nombre(s)", key: "nombre" },
+      { name: "txtApPaterno", label: "Apellido paterno", key: "apPaterno" },
+      { name: "txtApMaterno", label: "Apellido materno", key: "apMaterno" },
+      { name: "txtFechaNac", label: "Fecha de nacimiento", key: "fechaNac" }
+    ],
     fields: [
-      { name: "txtNombre", label: "Nombre(s)" },
-      { name: "txtApPaterno", label: "Apellido paterno" },
-      { name: "txtApMaterno", label: "Apellido materno" },
-      { name: "txtFechaNac", label: "Fecha de nacimiento (dd/mm/aaaa)" },
-      { name: "ddlSexo", label: "Sexo", type: "select", options: [["", "Seleccione"], ["H", "Hombre"], ["M", "Mujer"]] },
+      { name: "ddlSexo", label: "Sexo", type: "select", required: true, options: [["", "Seleccione"], ["H", "Hombre"], ["M", "Mujer"]] },
+      { name: "txtCorreo", label: "Correo electrónico", required: true },
+      { name: "txtTelefono", label: "Teléfono", required: true },
       { name: "txtCurp", label: "CURP" },
       { name: "ddlEstadoCivil", label: "Estado civil", type: "select", options: [["", "Seleccione"], ["S", "Soltero(a)"], ["C", "Casado(a)"], ["U", "Unión libre"], ["V", "Viudo(a)"]] },
       { name: "txtOcupacion", label: "Ocupación" }
@@ -56,6 +60,7 @@ export const SECTIONS = [
     kind: "consulta",
     alertModal: true,
     confirmModal: true,
+    tipo: { name: "ddlTipoConsulta", label: "Tipo de consulta", type: "select", options: [["", "Seleccione"], ["1", "PRIMERA VEZ"], ["2", "NUEVO PADECIMIENTO"], ["3", "SUBSECUENTE"], ["4", "CONTROL"]] },
     texts: [
       { name: "txtMotivo", label: "Motivo de consulta" },
       { name: "txtPEEA", label: "Padecimiento actual (PEEA)" }
@@ -94,7 +99,15 @@ export const SECTIONS = [
   }
 ];
 
-export const PATIENTS = [
-  { id: "1", label: "PACIENTE PRUEBA UNO (ficticio)" },
-  { id: "2", label: "PACIENTE PRUEBA DOS (ficticio)" }
+// Pacientes que ya existen en SOM al arrancar. Estados de la tarjeta del buscador:
+//  monedero → sin avisos (tiene Monedero del Ahorro): ConsultaMedica directo
+//  permitir → «Es necesario registrar…» + «Permitir sin MDA»
+//  forzado  → solo «Es necesario registrar…» (SOM ya no deja pasar sin monedero)
+export const SEED = [
+  { nombre: "JUAN", apPaterno: "PEREZ", apMaterno: "LOPEZ", fechaNac: "1985-03-12", estado: "monedero" },
+  { nombre: "MARIA", apPaterno: "GARCIA", apMaterno: "HERNANDEZ", fechaNac: "1990-07-25", estado: "forzado" },
+  { nombre: "PEDRO", apPaterno: "RAMIREZ", apMaterno: "SOTO", fechaNac: "1978-11-02", estado: "permitir" }
 ];
+
+/** Consultas sin monedero que SOM permite antes de forzarlo. */
+export const LIMITE_SIN_MDA = 3;

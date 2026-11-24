@@ -1,67 +1,207 @@
 // HekateTester: imita SOM_Plus (ASP.NET WebForms) para probar HEKATE en local.
-// - Misma URL HistoriaClinica.aspx para todas las secciones (postback + recarga completa).
-// - Guardar → modales (teléfono obligatorio, confirmación, "Cargando") → POST → 303 → sección siguiente.
-// - Sin base de datos: todo vive en memoria y se pierde al reiniciar el servidor.
+// Flujo real que copia:
+//  Inicio → ORIENTACIÓN MEDICA (input.dropbtn) → PACIENTE → buscador (Nombre, Apellidos,
+//  Fecha con calendario año→mes→día, #imgBuscar, #MainContent_imgNuevo) → tarjetas de resultado.
+//   · Tarjeta sin avisos (tiene monedero) → ConsultaMedica → sección Consulta.
+//   · Paciente nuevo → modal «Consulta Médica» → datos básicos → aviso de privacidad (Imprimir
+//     abre pestaña; Aceptar se habilita al cerrarla) → «Sí» → Datos de identificación
+//     (Permitir sin Monedero → SMS) → antecedentes → Consulta.
+// Sin base de datos: todo vive en memoria y se pierde al reiniciar el servidor.
 import express from "express";
 import os from "node:os";
-import { PATIENTS, SECTIONS } from "./sections.js";
+import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { LIMITE_SIN_MDA, SECTIONS, SEED } from "./sections.js";
 
 const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || "0.0.0.0";
+const DELAY = Number(process.env.DELAY_MS ?? 1200);
+const NO_PRINT = process.env.NO_PRINT === "1";
 const P = "ctl00$MainContent$";
 const ID = "ctl00_MainContent_";
 const BASE = "/SOM_Plus/Paginas";
+const CONSULTA = SECTIONS.findIndex((section) => section.id === "consulta");
 
-/** progreso[pac] = índice de sección; datos[pac][seccion] = campos recibidos */
+let pacientes = [];
+let siguienteId = 1;
+/** progreso[pac] = índice de sección de la visita abierta; visitas[pac] = historial de lo recibido */
 const progreso = {};
-const datos = {};
+const visitas = {};
+const altas = new Map();
 const bitacora = [];
+
+function sembrar() {
+  pacientes = [];
+  siguienteId = 1;
+  for (const key of Object.keys(progreso)) delete progreso[key];
+  for (const key of Object.keys(visitas)) delete visitas[key];
+  altas.clear();
+  bitacora.length = 0;
+  for (const seed of SEED) crearPaciente({ ...seed, origen: "semilla" });
+}
+
+function crearPaciente({ nombre, apPaterno, apMaterno = "", fechaNac, estado = "monedero", origen = "tester" }) {
+  const paciente = { id: String(siguienteId++), nombre: norm(nombre), apPaterno: norm(apPaterno), apMaterno: norm(apMaterno), fechaNac, estado, consultas: 0, permitidoHoy: false, origen };
+  pacientes.push(paciente);
+  return paciente;
+}
+
+sembrar();
 
 const app = express();
 app.use(express.urlencoded({ extended: false }));
+app.use(express.json());
+app.use("/SOM_Plus/Scripts", express.static(fileURLToPath(new URL("./public/", import.meta.url))));
+const lento = (_req, _res, next) => setTimeout(next, DELAY); // servidor lento: se ven los "Cargando"
 
 app.get("/", (_req, res) => res.redirect(`${BASE}/Inicio.aspx`));
 
 app.get(`${BASE}/Inicio.aspx`, (_req, res) => {
-  const rows = PATIENTS.map((p) => `<tr><td>${p.id}</td><td>${p.label}</td><td>${sectionName(p.id)}</td><td><a id="${ID}lnkAbrir${p.id}" href="${BASE}/HistoriaClinica.aspx?pac=${p.id}">Abrir historia clínica</a> · <form method="post" action="/api/reiniciar?pac=${p.id}" style="display:inline"><button type="submit">Reiniciar</button></form></td></tr>`).join("");
-  res.send(page("SOM Plus · Inicio", `<h2>Pacientes de prueba</h2><table class="grid"><tr><th>#</th><th>Paciente</th><th>Sección actual</th><th></th></tr>${rows}</table><p><a href="/api/estado" target="_blank">Ver datos recibidos (JSON)</a></p>`));
+  res.send(page("Inicio", `<p>Bienvenido a SOM Plus. Para atender a un paciente: <b>ORIENTACIÓN MEDICA → PACIENTE</b>.</p>`));
 });
+
+/* ---------- Buscador de pacientes ---------- */
+
+app.get(`${BASE}/BuscarPaciente.aspx`, (_req, res) => res.send(buscador({})));
+
+app.post(`${BASE}/BuscarPaciente.aspx`, lento, (req, res) => {
+  const body = req.body;
+  const valores = {
+    nombre: body[`${P}txtNombre`] ?? "",
+    apPaterno: body[`${P}txtApPaterno`] ?? "",
+    apMaterno: body[`${P}txtApMaterno`] ?? "",
+    fecha: body[`${P}txtFechaNac`] ?? ""
+  };
+
+  if (String(body.__EVENTTARGET ?? "").endsWith("$lnkPermitir")) {
+    const paciente = pacientes.find((item) => item.id === body.__EVENTARGUMENT);
+    if (paciente) paciente.permitidoHoy = true;
+    return res.send(buscador({ valores, resultados: buscar(valores) }));
+  }
+
+  const consulta = Object.keys(body).map((key) => /^ctl00\$MainContent\$rptPacientes\$ctl(\d+)\$imgConsulta\.x$/.exec(key)).find(Boolean);
+  if (consulta) {
+    const paciente = pacientes.find((item) => item.id === body[`${P}rptPacientes$ctl${consulta[1]}$hdnId`]);
+    if (!paciente) return res.send(buscador({ valores, mensaje: "El paciente ya no existe." }));
+    if (paciente.estado !== "monedero" && !paciente.permitidoHoy) {
+      return res.send(buscador({ valores, resultados: buscar(valores), error: "Es necesario registrar el Monedero del Ahorro para continuar." }));
+    }
+    paciente.permitidoHoy = false;
+    iniciarVisita(paciente.id, CONSULTA);
+    return res.redirect(303, `${BASE}/HistoriaClinica.aspx?pac=${paciente.id}`);
+  }
+
+  if (`${P}btnAceptarAlta` in body) {
+    const alta = {
+      nombre: norm(body[`${P}txtAltaNombre`]),
+      apPaterno: norm(body[`${P}txtAltaApPaterno`]),
+      apMaterno: norm(body[`${P}txtAltaApMaterno`]),
+      fechaNac: isoDe(body[`${P}txtAltaFechaNac`])
+    };
+    if (!alta.nombre || !alta.apPaterno || !alta.fechaNac) {
+      return res.send(buscador({ valores, error: "Captura nombre, apellido paterno y fecha de nacimiento del paciente nuevo." }));
+    }
+    const duplicado = pacientes.find((item) => item.nombre === alta.nombre && item.apPaterno === alta.apPaterno && item.apMaterno === alta.apMaterno && item.fechaNac === alta.fechaNac);
+    if (duplicado) {
+      // SOM reconoce al paciente y regresa a exigir el monedero.
+      return res.send(buscador({ valores, resultados: [duplicado], error: "El paciente ya se encuentra registrado. Es necesario registrar el Monedero del Ahorro." }));
+    }
+    const token = randomBytes(6).toString("hex");
+    altas.set(token, alta);
+    return res.send(buscador({ valores, alta: token }));
+  }
+
+  if (`${P}btnSiAlta` in body) {
+    const alta = altas.get(body[`${P}hdnAlta`]);
+    if (!alta) return res.send(buscador({ valores, error: "La captura del paciente nuevo expiró. Vuelve a empezar." }));
+    altas.delete(body[`${P}hdnAlta`]);
+    const paciente = crearPaciente({ ...alta, estado: "nuevo", origen: "alta" });
+    bitacora.push({ at: new Date().toISOString(), evento: "alta", pac: paciente.id, fechaNac: paciente.fechaNac });
+    console.info(`[alta] paciente ${paciente.id} · ${nombreCompleto(paciente)} · ${paciente.fechaNac}`);
+    iniciarVisita(paciente.id, 0);
+    return res.redirect(303, `${BASE}/HistoriaClinica.aspx?pac=${paciente.id}`);
+  }
+
+  if (![valores.nombre, valores.apPaterno, valores.apMaterno, valores.fecha].some((value) => String(value).trim())) {
+    return res.send(buscador({ valores, error: "Captura al menos un dato para buscar." }));
+  }
+  res.send(buscador({ valores, resultados: buscar(valores) }));
+});
+
+app.get(`${BASE}/AvisoPrivacidad.aspx`, (_req, res) => {
+  res.send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Aviso de privacidad</title></head><body style="font:14px Arial;padding:20px"><h1>Aviso de privacidad</h1><p>Documento para firma del paciente (tester).</p>${NO_PRINT ? "" : "<script>setTimeout(function(){ window.print(); }, 300);</script>"}</body></html>`);
+});
+
+/* ---------- Historia clínica (secciones con postback) ---------- */
 
 app.get(`${BASE}/HistoriaClinica.aspx`, (req, res) => {
-  const pac = patientOr404(req, res);
-  if (!pac) return;
-  const index = progreso[pac] ?? 0;
-  if (index >= SECTIONS.length) return res.send(page("SOM Plus · Historia clínica completa", summary(pac)));
-  res.send(page(`SOM Plus · ${SECTIONS[index].title}`, sectionForm(pac, SECTIONS[index], index)));
+  const paciente = pacienteOr404(req, res);
+  if (!paciente) return;
+  const index = progreso[paciente.id];
+  if (index === undefined) {
+    return res.send(page("Historia clínica", `${resumen(paciente)}<p>Sin consulta abierta. Busca al paciente en <b>ORIENTACIÓN MEDICA → PACIENTE</b>.</p>`));
+  }
+  res.send(page(SECTIONS[index].title, seccion(paciente, SECTIONS[index], index)));
 });
 
-app.post(`${BASE}/HistoriaClinica.aspx`, async (req, res) => {
-  await new Promise((resolve) => setTimeout(resolve, Number(process.env.DELAY_MS || 1200))); // servidor lento: el modal "Cargando" se ve
-  const pac = patientOr404(req, res);
-  if (!pac) return;
-  const index = progreso[pac] ?? 0;
+app.post(`${BASE}/HistoriaClinica.aspx`, lento, (req, res) => {
+  const paciente = pacienteOr404(req, res);
+  if (!paciente) return;
+  const index = progreso[paciente.id];
   const section = SECTIONS[index];
   if (!section) return res.redirect(303, req.originalUrl);
   const fields = {};
   for (const [key, value] of Object.entries(req.body)) {
     if (key.startsWith(P)) fields[key.slice(P.length)] = value;
   }
-  if (section.phoneModal && !String(fields.txtTelefono ?? "").trim()) {
-    return res.status(400).send(page("SOM Plus · Error", `<p class="error">Falta el teléfono de contacto.</p><p><a href="${req.originalUrl}">Volver</a></p>`));
+  if (section.kind === "identificacion") {
+    const faltan = [];
+    for (const field of section.fields.filter((item) => item.required)) if (!String(fields[field.name] ?? "").trim()) faltan.push(field.label);
+    if (fields.hdnSinMonedero !== "1") faltan.push("Monedero del Ahorro (o «Permitir sin Monedero»)");
+    if (!fields.chkDirecto && !fields.chkIndirecto) faltan.push("Interrogatorio (directo o indirecto)");
+    if (faltan.length) {
+      return res.status(400).send(page("Error", `<p class="error" id="MainContent_lblError">Faltan datos obligatorios: ${faltan.map(escape).join(", ")}.</p><p><a href="${req.originalUrl}">Volver</a></p>`));
+    }
+    paciente.estado = "permitir";
   }
-  datos[pac] ??= {};
-  datos[pac][section.id] = fields;
-  progreso[pac] = index + 1;
-  bitacora.push({ at: new Date().toISOString(), pac, seccion: section.id, campos: Object.keys(fields).length });
-  console.info(`[guardado] paciente ${pac} · ${section.title} · ${Object.keys(fields).length} campos`);
+  const visita = visitas[paciente.id].at(-1);
+  visita.secciones[section.id] = fields;
+  bitacora.push({ at: new Date().toISOString(), pac: paciente.id, seccion: section.id, campos: Object.keys(fields).length });
+  console.info(`[guardado] paciente ${paciente.id} · ${section.title} · ${Object.keys(fields).length} campos`);
+  if (index + 1 >= SECTIONS.length) {
+    delete progreso[paciente.id];
+    visita.terminada = new Date().toISOString();
+    paciente.consultas += 1;
+    if (paciente.estado === "permitir" && paciente.consultas >= LIMITE_SIN_MDA) paciente.estado = "forzado";
+  } else {
+    progreso[paciente.id] = index + 1;
+  }
   res.redirect(303, req.originalUrl);
 });
 
-app.get("/api/estado", (_req, res) => res.json({ progreso, datos, bitacora }));
+/* ---------- Panel del tester y API ---------- */
+
+app.get("/tester", (_req, res) => res.send(panel()));
+app.post("/tester/paciente", (req, res) => {
+  const body = req.body;
+  if (body.nombre && body.apPaterno && /^\d{4}-\d{2}-\d{2}$/.test(body.fechaNac ?? "")) crearPaciente({ ...body, origen: "tester" });
+  res.redirect(303, "/tester");
+});
+app.post("/tester/estado", (req, res) => {
+  const paciente = pacientes.find((item) => item.id === req.body.id);
+  if (paciente && ["monedero", "permitir", "forzado"].includes(req.body.estado)) paciente.estado = req.body.estado;
+  res.redirect(303, "/tester");
+});
+app.post("/tester/borrar", (req, res) => {
+  pacientes = pacientes.filter((item) => item.id !== req.body.id);
+  res.redirect(303, "/tester");
+});
+app.get("/api/estado", (_req, res) => res.json({ pacientes, progreso, visitas, bitacora }));
+app.post("/api/pacientes", (req, res) => res.json(crearPaciente({ ...req.body, origen: "api" })));
 app.post("/api/reiniciar", (req, res) => {
-  const pac = String(req.query.pac ?? "");
-  if (pac) { delete progreso[pac]; delete datos[pac]; } else { for (const key of Object.keys(progreso)) delete progreso[key]; for (const key of Object.keys(datos)) delete datos[key]; bitacora.length = 0; }
-  res.redirect(303, `${BASE}/Inicio.aspx`);
+  sembrar();
+  if (req.is("application/json") || req.query.json) return res.json({ ok: true });
+  res.redirect(303, "/tester");
 });
 
 app.listen(PORT, HOST, () => {
@@ -70,37 +210,141 @@ app.listen(PORT, HOST, () => {
   const local = `${os.hostname().replace(/\.local$/, "")}.local`;
   console.info(`  Recomendada (no cambia entre redes, http no seguro como SOM_Plus): http://${local}:${PORT}${BASE}/Inicio.aspx`);
   if (lan) console.info(`  LAN (cambia con la red): http://${lan}:${PORT}${BASE}/Inicio.aspx`);
+  console.info(`  Panel del tester (pacientes y estados): http://${local}:${PORT}/tester`);
 });
 
-/* ---------- Render ---------- */
+/* ---------- Lógica ---------- */
 
-function patientOr404(req, res) {
-  const pac = String(req.query.pac ?? "");
-  if (!PATIENTS.some((p) => p.id === pac)) {
-    res.status(404).send(page("SOM Plus · Error", `<p class="error">Paciente no encontrado.</p>`));
-    return null;
-  }
-  return pac;
+function buscar(valores) {
+  const fecha = isoDe(valores.fecha);
+  return pacientes.filter((paciente) =>
+    (!norm(valores.nombre) || paciente.nombre.startsWith(norm(valores.nombre))) &&
+    (!norm(valores.apPaterno) || paciente.apPaterno.startsWith(norm(valores.apPaterno))) &&
+    (!norm(valores.apMaterno) || paciente.apMaterno.startsWith(norm(valores.apMaterno))) &&
+    (!fecha || paciente.fechaNac === fecha));
 }
 
-function sectionName(pac) {
-  const index = progreso[pac] ?? 0;
-  return index >= SECTIONS.length ? "Completa" : `${index + 1}/${SECTIONS.length} · ${SECTIONS[index].title}`;
+function iniciarVisita(pac, index) {
+  progreso[pac] = index;
+  visitas[pac] ??= [];
+  visitas[pac].push({ inicio: new Date().toISOString(), desde: SECTIONS[index].id, secciones: {} });
 }
 
-function sectionForm(pac, section, index) {
-  const patient = PATIENTS.find((p) => p.id === pac);
+function pacienteOr404(req, res) {
+  const paciente = pacientes.find((item) => item.id === String(req.query.pac ?? ""));
+  if (!paciente) res.status(404).send(page("Error", `<p class="error">Paciente no encontrado.</p>`));
+  return paciente;
+}
+
+/* ---------- Render: buscador ---------- */
+
+const ICONO = {
+  lupa: svg('<circle cx="10" cy="10" r="6" fill="none" stroke="#1f4e79" stroke-width="3"/><path d="M15 15l6 6" stroke="#1f4e79" stroke-width="3"/>'),
+  nuevo: svg('<circle cx="12" cy="12" r="10" fill="#2e7d32"/><path d="M12 6v12M6 12h12" stroke="#fff" stroke-width="3"/>'),
+  consulta: svg('<rect x="3" y="3" width="18" height="18" rx="3" fill="#1f4e79"/><path d="M12 7v10M7 12h10" stroke="#fff" stroke-width="3"/>')
+};
+
+function svg(body) {
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${body}</svg>`)}`;
+}
+
+function buscador({ valores = {}, resultados, error, mensaje, alta }) {
+  const campo = (name, label, value, extra = "") => `<tr><td class="lbl">${label}:</td><td><input type="text" name="${P}${name}" id="MainContent_${name}" value="${escape(value ?? "")}" size="30" ${extra}></td></tr>`;
+  const tarjetas = resultados === undefined ? "" : resultados.length
+    ? resultados.map(tarjeta).join("")
+    : `<span id="MainContent_lblMensaje" class="mensaje">No se encontraron pacientes con los datos proporcionados.</span>`;
+  return page("Búsqueda de paciente", `
+    <form method="post" action="${BASE}/BuscarPaciente.aspx" id="aspnetForm">
+      <input type="hidden" name="__VIEWSTATE" value="mock"><input type="hidden" name="__EVENTTARGET" value=""><input type="hidden" name="__EVENTARGUMENT" value="">
+      <fieldset><legend>Búsqueda de paciente</legend>
+        <table>
+          ${campo("txtNombre", "Nombre", valores.nombre)}
+          ${campo("txtApPaterno", "Apellido Paterno", valores.apPaterno)}
+          ${campo("txtApMaterno", "Apellido Materno", valores.apMaterno)}
+          ${campo("txtFechaNac", "Fecha de Nacimiento", valores.fecha, 'class="fecha" readonly placeholder="dd/mm/aaaa" autocomplete="off"')}
+        </table>
+        <p class="acciones">
+          <input type="image" name="imgBuscar" id="imgBuscar" src="${ICONO.lupa}" alt="Buscar" title="Buscar">
+          <input type="image" name="${P}imgNuevo" id="MainContent_imgNuevo" src="${ICONO.nuevo}" alt="Nuevo" title="Registrar paciente nuevo" onclick="hkShow('mdlServicio'); return false;">
+        </p>
+      </fieldset>
+      ${error ? `<p class="error" id="MainContent_lblError">${escape(error)}</p>` : ""}
+      ${mensaje ? `<p class="mensaje">${escape(mensaje)}</p>` : ""}
+      <div id="MainContent_pnlResultados">${tarjetas}</div>
+
+      <div class="overlay" id="mdlServicio" hidden><div class="modal"><h3>Seleccione el servicio</h3>
+        <p><input type="button" id="MainContent_btnConsultaMedica" value="Consulta Médica" onclick="hkCerrar('mdlServicio'); hkShow('mdlDatosBasicos')">
+        <input type="button" id="MainContent_btnSignos" value="Toma de signos" disabled>
+        <input type="button" id="MainContent_btnCancelarServicio" value="Cancelar" onclick="hkCerrar('mdlServicio')"></p></div></div>
+
+      <div class="overlay" id="mdlDatosBasicos" hidden><div class="modal"><h3>Paciente nuevo</h3>
+        <table>
+          ${campo("txtAltaNombre", "Nombre")}
+          ${campo("txtAltaApPaterno", "Apellido Paterno")}
+          ${campo("txtAltaApMaterno", "Apellido Materno")}
+          ${campo("txtAltaFechaNac", "Fecha de Nacimiento", "", 'class="fecha" readonly placeholder="dd/mm/aaaa" autocomplete="off"')}
+        </table>
+        <p><input type="submit" name="${P}btnAceptarAlta" id="MainContent_btnAceptarAlta" value="Aceptar"> <input type="button" id="MainContent_btnCancelarAlta" value="Cancelar" onclick="hkCerrar('mdlDatosBasicos')"></p></div></div>
+
+      <div class="overlay" id="mdlAviso" ${alta ? "" : "hidden"}><div class="modal"><h3>Aviso de privacidad</h3>
+        <p>Imprima el aviso de privacidad para firma del paciente. Después podrá aceptar.</p>
+        <p><input type="button" id="MainContent_btnImprimirAviso" value="Imprimir" onclick="hkImprimir()">
+        <input type="button" id="MainContent_btnAceptarAviso" value="Aceptar" disabled onclick="hkCerrar('mdlAviso'); hkShow('mdlConfirmarAlta')"></p></div></div>
+
+      <div class="overlay" id="mdlConfirmarAlta" hidden><div class="modal"><h3>Confirmación</h3><p>¿Desea continuar con el registro del paciente?</p>
+        <input type="hidden" name="${P}hdnAlta" value="${escape(alta ?? "")}">
+        <p><input type="submit" name="${P}btnSiAlta" id="MainContent_btnSiAlta" value="Sí"> <input type="button" id="MainContent_btnNoAlta" value="No" onclick="hkCerrar('mdlConfirmarAlta')"></p></div></div>
+    </form>
+    <script src="/SOM_Plus/Scripts/calendario.js"></script>
+    <script>
+      function __doPostBack(target, argument) { var f = document.getElementById('aspnetForm'); f.__EVENTTARGET.value = target; f.__EVENTARGUMENT.value = argument; f.submit(); }
+      function hkImprimir() {
+        var ventana = window.open('${BASE}/AvisoPrivacidad.aspx?alta=${escape(alta ?? "")}', '_blank');
+        var habilitar = function () { document.getElementById('MainContent_btnAceptarAviso').disabled = false; };
+        if (!ventana) return setTimeout(habilitar, 400); // ventana bloqueada: se habilita igual
+        var vigilar = setInterval(function () { if (ventana.closed) { clearInterval(vigilar); habilitar(); } }, 300);
+      }
+    </script>`);
+}
+
+function tarjeta(paciente, index) {
+  const ctl = `${P}rptPacientes$ctl${String(index).padStart(2, "0")}$`;
+  const sinMonedero = paciente.estado !== "monedero" && !paciente.permitidoHoy;
+  const permitir = paciente.estado === "permitir" && !paciente.permitidoHoy;
+  return `<div class="tarjeta" id="MainContent_rptPacientes_pnlPaciente_${index}">
+    <span class="tj-nombre" id="MainContent_rptPacientes_lblNombre_${index}">${escape(nombreCompleto(paciente))}</span>
+    <span>Fecha de nacimiento: ${fechaMx(paciente.fechaNac)}</span>
+    <span>Edad: ${edad(paciente.fechaNac)} años</span>
+    ${sinMonedero ? `<span class="mda" id="MainContent_rptPacientes_lblMonedero_${index}">Es necesario registrar un Monedero del Ahorro</span>` : ""}
+    ${permitir ? `<a id="MainContent_rptPacientes_lnkPermitir_${index}" href="javascript:__doPostBack('${ctl}lnkPermitir','${paciente.id}')">Permitir sin MDA</a>` : ""}
+    <span class="tj-accion"><input type="image" name="${ctl}imgConsulta" id="MainContent_rptPacientes_imgConsulta_${index}" src="${ICONO.consulta}" alt="ConsultaMedica" title="ConsultaMedica"> ConsultaMedica</span>
+    <input type="hidden" name="${ctl}hdnId" value="${paciente.id}">
+  </div>`;
+}
+
+/* ---------- Render: historia clínica ---------- */
+
+function seccion(paciente, section, index) {
   let body = "";
-  if (section.kind === "fields") body = `<table>${section.fields.map(fieldRow).join("")}</table><input type="hidden" name="${P}txtTelefono" id="${ID}hdnTelefono" value="">`;
+  if (section.kind === "identificacion") {
+    const fijos = section.fixed.map((field) => `<tr><td class="lbl">${field.label}:</td><td><input type="text" readonly class="solo-lectura" name="${P}${field.name}" id="${ID}${field.name}" value="${escape(field.key === "fechaNac" ? fechaMx(paciente.fechaNac) : paciente[field.key])}" size="40"></td></tr>`).join("");
+    body = `<table>${fijos}${section.fields.map(fieldRow).join("")}
+        <tr><td class="lbl">Monedero del Ahorro:</td><td><span id="MainContent_lblMonedero">Sin monedero</span> · <a href="#" id="MainContent_lnkPermitirSinMonedero" onclick="hkShow('mdlSms'); return false;">Permitir sin Monedero</a><input type="hidden" name="${P}hdnSinMonedero" id="${ID}hdnSinMonedero" value=""></td></tr>
+      </table>
+      <div class="relleno">Domicilio, contacto de emergencia y demás datos opcionales…</div>
+      <h3>Interrogatorio</h3>
+      <p><input type="checkbox" name="${P}chkDirecto" id="${ID}chkDirecto"><label for="${ID}chkDirecto">Directo</label>
+      <input type="checkbox" name="${P}chkIndirecto" id="${ID}chkIndirecto"><label for="${ID}chkIndirecto">Indirecto</label></p>`;
+  }
   if (section.kind === "checks") body = checksBlock(section.checks, true) + notesRow(section.notes);
   if (section.kind === "consulta") {
-    body = `<table>${section.texts.map((t) => fieldRow({ ...t, multiline: true })).join("")}</table>
+    body = `<table>${fieldRow(section.tipo)}${section.texts.map((t) => fieldRow({ ...t, multiline: true })).join("")}</table>
       <h3>Signos vitales</h3><table><tr>${section.vitals.map((v) => `<td>${v.label}</td><td><input type="text" size="6" name="${P}${v.name}" id="${ID}${v.name}"></td>`).join("")}</tr></table>
       ${section.groups.map((g) => `<h3>${g.title}</h3>${checksBlock(g.checks, false)}`).join("")}
       <h3>Diagnóstico y plan</h3><table>${section.closing.map(fieldRow).join("")}</table>`;
   }
-  return `<p class="patient">Paciente: <b>${patient.label}</b> · Sección ${index + 1} de ${SECTIONS.length}</p>
-    <form method="post" action="${BASE}/HistoriaClinica.aspx?pac=${pac}" id="aspnetForm">
+  return `<p class="patient">Paciente: <b>${escape(nombreCompleto(paciente))}</b> · ${fechaMx(paciente.fechaNac)} · Sección ${index + 1} de ${SECTIONS.length}</p>
+    <form method="post" action="${BASE}/HistoriaClinica.aspx?pac=${paciente.id}" id="aspnetForm">
       <input type="hidden" name="__VIEWSTATE" value="mock-${index}"><input type="hidden" name="__EVENTTARGET" value="">
       <fieldset><legend>${section.title}</legend>${body}
         <p><input type="submit" name="${P}btnGuardar" id="${ID}btnGuardar" value="Guardar" onclick="return hkGuardar(event)"></p>
@@ -116,7 +360,7 @@ function fieldRow(field) {
   if (field.type === "select") control = `<select name="${name}" id="${id}">${field.options.map(([value, text]) => `<option value="${value}">${text}</option>`).join("")}</select>`;
   if (field.multiline) control = `<textarea name="${name}" id="${id}" rows="3" cols="70"></textarea>`;
   // Como en WebForms: la etiqueta va en la celda anterior, sin <label for>.
-  return `<tr><td class="lbl">${field.label}:</td><td>${control}</td></tr>`;
+  return `<tr><td class="lbl">${field.label}${field.required ? " *" : ""}:</td><td>${control}</td></tr>`;
 }
 
 function checksBlock(items, withNoData) {
@@ -130,48 +374,127 @@ function notesRow(label) {
 
 function modals(section) {
   return `
-  <div class="overlay" id="mdlTelefono" hidden><div class="modal"><h3>Teléfono de contacto</h3><p>Captura un teléfono para continuar.</p>
-    <input type="text" id="${ID}txtTelefonoModal" name="txtTelefonoModal" oninput="document.getElementById('${ID}btnContinuar').disabled=!this.value.trim()">
-    <p><input type="button" id="${ID}btnContinuar" value="Continuar" disabled onclick="hkTelefonoListo()"></p></div></div>
+  <div class="overlay" id="mdlSms" hidden><div class="modal"><h3>Permitir sin Monedero</h3><p>Se enviará un mensaje de confirmación al paciente.</p>
+    <table><tr><td class="lbl">Teléfono celular:</td><td><input type="text" id="MainContent_txtCelular"></td></tr>
+    <tr><td class="lbl">Confirmar teléfono:</td><td><input type="text" id="MainContent_txtConfirmaCelular"></td></tr></table>
+    <p class="error" id="smsError"></p><p id="smsCargando" hidden>Enviando mensaje…</p><p id="smsOk" class="ok" hidden>Mensaje enviado satisfactoriamente</p>
+    <p><input type="button" id="MainContent_btnEnviarSms" value="Enviar" onclick="hkSms()"> <input type="button" id="MainContent_btnSalirSms" value="Salir" hidden onclick="hkCerrar('mdlSms')"></p></div></div>
   <div class="overlay" id="mdlConfirmar" hidden><div class="modal"><h3>Confirmación</h3><p>¿Desea guardar la consulta?</p>
     <p><input type="button" id="${ID}btnAceptar" value="Aceptar" onclick="hkCargar()"> <input type="button" id="${ID}btnCancelar" value="Cancelar" onclick="hkCerrar('mdlConfirmar')"></p></div></div>
   <div class="overlay" id="mdlAviso" hidden><div class="modal"><h3>Aviso</h3><p>Paciente con alergia registrada a penicilina.</p>
     <p><input type="button" id="${ID}btnEnterado" value="Enterado" onclick="hkCerrar('mdlAviso')"></p></div></div>
   <div class="overlay" id="mdlCargando" hidden><div class="modal"><h3>Cargando…</h3><p>Guardando información, espere.</p></div></div>
   <script>
-    var HK = { phone: ${Boolean(section.phoneModal)}, confirm: ${Boolean(section.confirmModal)}, alert: ${Boolean(section.alertModal)} };
-    function hkShow(id){ document.getElementById(id).hidden = false; }
-    function hkCerrar(id){ document.getElementById(id).hidden = true; }
+    var HK = { confirm: ${Boolean(section.confirmModal)}, alert: ${Boolean(section.alertModal)} };
     function hkNoDatos(box){ document.querySelectorAll('.hk-check').forEach(function(c){ c.disabled = box.checked; if (box.checked) c.checked = false; }); }
-    function hkGuardar(e){ e.preventDefault(); if (HK.phone) hkShow('mdlTelefono'); else if (HK.confirm) hkShow('mdlConfirmar'); else hkCargar(); return false; }
-    function hkTelefonoListo(){ document.getElementById('${ID}hdnTelefono').value = document.getElementById('${ID}txtTelefonoModal').value; hkCerrar('mdlTelefono'); hkCargar(); }
+    function hkGuardar(e){ e.preventDefault(); if (HK.confirm) hkShow('mdlConfirmar'); else hkCargar(); return false; }
     function hkCargar(){ hkCerrar('mdlConfirmar'); hkShow('mdlCargando'); setTimeout(function(){ document.getElementById('aspnetForm').submit(); }, 30); }
+    function hkSms(){
+      var a = document.getElementById('MainContent_txtCelular').value.trim(), b = document.getElementById('MainContent_txtConfirmaCelular').value.trim();
+      var err = document.getElementById('smsError');
+      if (!a || a !== b) { err.textContent = 'Los teléfonos no coinciden.'; return; }
+      err.textContent = ''; document.getElementById('smsCargando').hidden = false; document.getElementById('MainContent_btnEnviarSms').disabled = true;
+      setTimeout(function(){
+        document.getElementById('smsCargando').hidden = true; document.getElementById('smsOk').hidden = false; document.getElementById('MainContent_btnSalirSms').hidden = false;
+        document.getElementById('${ID}hdnSinMonedero').value = '1'; document.getElementById('MainContent_lblMonedero').textContent = 'Permitido sin monedero';
+      }, 2000);
+    }
     if (HK.alert) setTimeout(function(){ hkShow('mdlAviso'); }, 800);
   </script>`;
 }
 
-function summary(pac) {
-  const blocks = SECTIONS.map((section) => {
-    const fields = datos[pac]?.[section.id] ?? {};
-    const rows = Object.entries(fields).map(([key, value]) => `<tr><td>${escape(key)}</td><td>${escape(value)}</td></tr>`).join("") || "<tr><td colspan=2>(sin datos)</td></tr>";
+function resumen(paciente) {
+  const visita = visitas[paciente.id]?.at(-1);
+  if (!visita) return "";
+  const blocks = SECTIONS.filter((section) => visita.secciones[section.id]).map((section) => {
+    const rows = Object.entries(visita.secciones[section.id]).map(([key, value]) => `<tr><td>${escape(key)}</td><td>${escape(value)}</td></tr>`).join("") || "<tr><td colspan=2>(sin datos)</td></tr>";
     return `<h3>${section.title}</h3><table class="grid">${rows}</table>`;
   }).join("");
-  return `<p class="ok" id="hcCompleta">Historia clínica completa. Estos son los datos que recibió el portal:</p>${blocks}<p><a href="${BASE}/Inicio.aspx">Volver al inicio</a></p>`;
+  return `<p class="ok" id="hcCompleta">${visita.terminada ? "Consulta guardada." : "Consulta en curso."} Datos que recibió el portal:</p>${blocks}`;
+}
+
+/* ---------- Render: panel del tester ---------- */
+
+function panel() {
+  const filas = pacientes.map((p) => `<tr><td>${p.id}</td><td>${escape(nombreCompleto(p))}</td><td>${fechaMx(p.fechaNac)}</td><td>${p.origen}</td><td>${p.consultas}</td>
+    <td><form method="post" action="/tester/estado" class="inline"><input type="hidden" name="id" value="${p.id}"><select name="estado" onchange="this.form.submit()">${["monedero", "permitir", "forzado", "nuevo"].map((estado) => `<option ${estado === p.estado ? "selected" : ""}>${estado}</option>`).join("")}</select></form></td>
+    <td>${progreso[p.id] !== undefined ? `${SECTIONS[progreso[p.id]].title} · ` : ""}<a href="${BASE}/HistoriaClinica.aspx?pac=${p.id}">historia</a>
+    <form method="post" action="/tester/borrar" class="inline"><input type="hidden" name="id" value="${p.id}"><button>Borrar</button></form></td></tr>`).join("");
+  return page("Panel del tester", `
+    <p>Pacientes que «existen» en SOM. Agrega aquí a tu paciente de prueba de Cronos con el mismo nombre y fecha para probar cada rama.</p>
+    <ul><li><b>monedero</b>: tarjeta sin avisos → ConsultaMedica directo.</li><li><b>permitir</b>: «Es necesario registrar…» + «Permitir sin MDA».</li><li><b>forzado</b>: solo «Es necesario registrar…».</li><li>Paciente que no esté en esta lista = paciente nuevo.</li></ul>
+    <table class="grid"><tr><th>#</th><th>Paciente</th><th>Nacimiento</th><th>Origen</th><th>Consultas</th><th>Estado</th><th></th></tr>${filas}</table>
+    <h3>Agregar paciente</h3>
+    <form method="post" action="/tester/paciente"><input name="nombre" placeholder="Nombre(s)" required> <input name="apPaterno" placeholder="Apellido paterno" required> <input name="apMaterno" placeholder="Apellido materno"> <input name="fechaNac" type="date" required>
+      <select name="estado"><option>monedero</option><option>permitir</option><option>forzado</option></select> <button>Agregar</button></form>
+    <p><form method="post" action="/api/reiniciar" class="inline"><button>Reiniciar todo</button></form> · <a href="/api/estado" target="_blank">Ver datos recibidos (JSON)</a></p>`);
 }
 
 function page(title, body) {
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title><style>
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>SOM Plus · ${title}</title><style>
     body{font:13px Arial,sans-serif;margin:0;background:#eef1f4;color:#222}
-    .top{background:#1f4e79;color:#fff;padding:6px 12px}.top a{color:#fff}
+    .top{background:#1f4e79;color:#fff;padding:0 12px;display:flex;align-items:center;gap:6px}.top .logo{font-weight:bold;margin-right:12px}.top .tester{margin-left:auto;color:#cde;font-size:11px}
+    .dropdown{position:relative;display:inline-block}
+    .dropbtn{background:#1f4e79;color:#fff;padding:10px 12px;border:none;font:bold 12px Arial;cursor:pointer}.dropbtn:hover{background:#163a5c}
+    .dropdown-content{display:none;position:absolute;background:#fff;min-width:180px;box-shadow:0 8px 16px rgba(0,0,0,.25);z-index:5}
+    .dropdown-content a{color:#1f4e79;padding:9px 12px;text-decoration:none;display:block;font-weight:bold}.dropdown-content a:hover{background:#e6eef6}.show{display:block}
     main{padding:12px 16px;max-width:980px}
     fieldset{background:#fff;border:1px solid #9aa;padding:10px}legend{font-weight:bold;font-size:15px}
     td{padding:3px 6px;vertical-align:top}.lbl{text-align:right;white-space:nowrap}
     .grid{border-collapse:collapse;background:#fff}.grid td,.grid th{border:1px solid #bbb}
-    .checks td{padding:1px 6px}.nodata{font-weight:bold}
-    .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+    .checks td{padding:1px 6px}.nodata{font-weight:bold}.solo-lectura{background:#eee}.relleno{height:420px;color:#888;padding:8px}
+    .acciones input{margin-right:10px}
+    .tarjeta{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;background:#fff;border:1px solid #9ab;margin:8px 0;padding:8px 10px}.tj-nombre{font-weight:bold;width:100%}
+    .mda{color:#b00;font-weight:bold}.tj-accion{margin-left:auto}
+    .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10}
     .overlay[hidden]{display:none}.modal{background:#fff;padding:14px 18px;border:1px solid #666;min-width:300px}
-    .error{color:#a00}.ok{color:#060;font-weight:bold}.patient{margin:0 0 8px}
-  </style></head><body><div class="top">SOM Plus (HekateTester · datos en memoria) · <a href="${BASE}/Inicio.aspx">Inicio</a></div><main><h1 style="font-size:17px">${title}</h1>${body}</main></body></html>`;
+    .calendario{position:absolute;z-index:100;background:#fff;border:1px solid #1f4e79;padding:4px;font:12px Arial;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+    .cal-encabezado{display:flex;justify-content:space-between;font-weight:bold;padding:3px}.cal-nav{cursor:pointer;padding:0 8px}
+    .calendario td{text-align:center;cursor:pointer;padding:4px 6px}.calendario td:hover{background:#dde8f3}.cal-otro{color:#bbb}.cal-semana{word-spacing:12px;color:#666;padding-left:6px}
+    .error{color:#a00;font-weight:bold}.ok{color:#060;font-weight:bold}.patient{margin:0 0 8px}.mensaje{display:block;margin:10px 0;color:#555}
+    form.inline{display:inline}
+  </style></head><body>
+  <div class="top"><span class="logo">SOM Plus</span>
+    <div class="dropdown"><input type="button" class="dropbtn" value="ORIENTACIÓN MEDICA" onclick="hkMenu('mnuOrientacion', event)">
+      <div class="dropdown-content" id="mnuOrientacion"><a href="${BASE}/BuscarPaciente.aspx" id="lnkPaciente">PACIENTE</a><a href="#">AGENDA</a><a href="#">REPORTES</a></div></div>
+    <div class="dropdown"><input type="button" class="dropbtn" value="FARMACIA" onclick="hkMenu('mnuFarmacia', event)">
+      <div class="dropdown-content" id="mnuFarmacia"><a href="#">RECETAS</a><a href="#">INVENTARIO</a></div></div>
+    <a class="tester" href="/tester">Panel del tester</a></div>
+  <main><h1 style="font-size:17px">${title}</h1>${body}</main>
+  <script>
+    function hkShow(id){ document.getElementById(id).hidden = false; }
+    function hkCerrar(id){ document.getElementById(id).hidden = true; }
+    function hkMenu(id, e){ e.stopPropagation(); document.querySelectorAll('.dropdown-content.show').forEach(function(m){ if (m.id !== id) m.classList.remove('show'); }); document.getElementById(id).classList.toggle('show'); }
+    window.addEventListener('click', function(e){ if (!e.target.matches('.dropbtn')) document.querySelectorAll('.dropdown-content.show').forEach(function(m){ m.classList.remove('show'); }); });
+  </script></body></html>`;
+}
+
+/* ---------- Utilidades ---------- */
+
+function norm(value) {
+  return String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/\s+/g, " ").trim();
+}
+
+function nombreCompleto(paciente) {
+  return [paciente.nombre, paciente.apPaterno, paciente.apMaterno].filter(Boolean).join(" ");
+}
+
+function fechaMx(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : "";
+}
+
+function isoDe(value) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(value ?? "").trim());
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : "";
+}
+
+function edad(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const hoy = new Date();
+  let anios = hoy.getFullYear() - y;
+  if (hoy.getMonth() + 1 < m || (hoy.getMonth() + 1 === m && hoy.getDate() < d)) anios -= 1;
+  return anios;
 }
 
 function escape(value) {
