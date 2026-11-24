@@ -4,11 +4,17 @@ Portal clínico de prueba que imita **SOM_Plus** (ASP.NET WebForms en la intrane
 
 ## Qué imita
 
-- La misma URL `HistoriaClinica.aspx?pac=N` para todas las secciones: cada **Guardar** hace postback con recarga completa y el servidor tarda 1.2 s (`DELAY_MS`).
-- **Datos de identificación**: al guardar abre un modal que exige teléfono ("Continuar" deshabilitado hasta escribir algo).
-- **Antecedentes Personales Patológicos / Heredofamiliares / No Patológicos**: "No se proporcionan datos" + 7 checks + observaciones.
-- **Consulta**: aviso que tapa la pantalla al cargar ("Enterado"), motivo, PEEA, signos vitales, exploración física (14 checks), IPAS (10 checks), diagnóstico, CIE-10, plan, y confirmación "¿Desea guardar la consulta?" (Aceptar/Cancelar).
-- Etiquetas en la celda anterior de una tabla e IDs `ctl00_MainContent_*`, como WebForms. Sexo con valores H/M.
+- **Menú**: `input.dropbtn` «ORIENTACIÓN MEDICA» → «PACIENTE» (se despliega con clic).
+- **Buscador** (`BuscarPaciente.aspx`): Nombre, Apellido Paterno, Apellido Materno y Fecha de Nacimiento con **calendario sin teclado** (año → mes → día; arranca en la década actual). Lupa `#imgBuscar` y Nuevo `#MainContent_imgNuevo`.
+- **Tarjetas de resultado** con nombre, fecha, edad y `ConsultaMedica`. Estados (se cambian en `/tester`):
+  - `monedero`: sin avisos → ConsultaMedica abre la Consulta.
+  - `permitir`: «Es necesario registrar un Monedero del Ahorro» + enlace «Permitir sin MDA».
+  - `forzado`: solo el aviso; ConsultaMedica responde con error.
+  - Paciente nuevo que se registra sin monedero queda en `permitir`; a las 3 consultas pasa a `forzado`.
+- **Alta**: modal «Consulta Médica» → datos básicos (nombre, apellidos, fecha con calendario) → Aceptar (postback; si nombre + fecha ya existen, regresa exigiendo monedero) → aviso de privacidad (Imprimir abre pestaña; Aceptar se habilita al cerrarla) → «Sí» → Datos de identificación.
+- **Datos de identificación**: nombre/fecha ya llenos; obligatorios Sexo, Correo, Teléfono, «Permitir sin Monedero» (modal SMS: teléfono ×2 → Enviar → «Mensaje enviado satisfactoriamente» → Salir) e Interrogatorio Directo/Indirecto.
+- **Antecedentes** (APP, AHF, APNP) y **Consulta** (Tipo de consulta, motivo, PEEA, signos, EF, IPAS, diagnóstico; aviso al cargar y confirmación al guardar). Cada Guardar es postback con recarga (`DELAY_MS`, 1.2 s).
+- Etiquetas en la celda anterior de una tabla e IDs estilo WebForms. Sexo con valores H/M.
 
 ## Uso
 
@@ -20,13 +26,18 @@ npm start          # imprime la URL local y la de LAN
 
 Abre la URL **recomendada** (`http://<tu-mac>.local:4000/...`), no `localhost`: así la página es un contexto no seguro, igual que `http://10.0.1.140`, y la dirección no cambia al cambiar de red. Los recorridos y el permiso «Activar en este portal» se guardan por dirección exacta: si usas la IP de LAN y cambias de red, hay que activar y grabar de nuevo.
 
-- `GET /api/estado`: datos que recibió el portal por paciente (para comparar con lo que llenó HEKATE).
-- `POST /api/reiniciar?pac=1`: reinicia el paciente (también hay botón en Inicio).
+- `/tester`: pacientes que «existen» en SOM y su estado. Agrega aquí tu paciente de prueba de Cronos (mismo nombre y fecha) para probar cada rama.
+- `GET /api/estado`: pacientes, visitas y datos que recibió el portal.
+- `POST /api/reiniciar`: vuelve a los pacientes semilla.
+- `NO_PRINT=1`: el aviso de privacidad no abre el diálogo de impresión (pruebas automáticas).
 
-## Prueba con HEKATE
+## Prueba con HEKATE (Flujo SOM)
 
-1. `npm run build:store` en `~/Documents/hekate` y carga `dist/` sin empaquetar en Chrome.
-2. Inicio → **Abrir historia clínica** → ícono HEKATE → **Activar en este portal**.
-3. **Grabar recorrido** y llena las 5 secciones. Pulsa Guardar normalmente: queda como pausa.
-4. Revisa las ranuras: sexo (Mujer = `M`, Hombre = `H`), fecha `DD/MM/AAAA`. Los checks quedan como valor fijo.
-5. Reinicia el paciente, abre Pacientes de Cronos y **Reproducir**. En cada pausa pulsas Guardar tú.
+1. `npm run build:store` en `~/Documents/hekate`, carga `dist/` y apaga/prende la extensión.
+2. Inicio → ícono HEKATE → **Activar en este portal**.
+3. Graba tres recorridos con un paciente de prueba:
+   - **Buscar**: desde Inicio, ORIENTACIÓN MEDICA → PACIENTE → nombre, apellidos, fecha (calendario) → lupa.
+   - **Paciente nuevo**: en los resultados de un paciente que no existe, desde Nuevo hasta guardar la Consulta.
+   - **Subsecuente**: empieza ya dentro de la Consulta (después de ConsultaMedica) hasta guardarla.
+4. Opciones → **Flujo SOM**: asigna los tres y guarda.
+5. Pacientes de Cronos → «Flujo SOM completo» → Reproducir.
