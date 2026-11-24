@@ -38,6 +38,6 @@ Abre la URL **recomendada** (`http://<tu-mac>.local:4000/...`), no `localhost`: 
 3. Graba tres recorridos con un paciente de prueba:
    - **Buscar**: desde Inicio, ORIENTACIÓN MEDICA → PACIENTE → nombre, apellidos, fecha (calendario) → lupa.
    - **Paciente nuevo**: en los resultados de un paciente que no existe, desde Nuevo hasta guardar la Consulta.
-   - **Subsecuente**: empieza ya dentro de la Consulta (después de ConsultaMedica) hasta guardarla.
+   - **Subsecuente**: en los resultados de un paciente con monedero, desde el clic en ConsultaMedica de su tarjeta hasta guardar la Consulta (HEKATE salta ese primer clic porque ya lo hace el flujo).
 4. Opciones → **Flujo SOM**: asigna los tres y guarda.
 5. Pacientes de Cronos → «Flujo SOM completo» → Reproducir.

@@ -117,10 +117,15 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           if (!iso) throw new Error(forcedDate ? "No se capturó la fecha a registrar." : "La fecha no es válida (usa AAAA-MM-DD o DD/MM/AAAA).");
           await progress({ next: index + 1 });
           undo.push({ field: target as Field, value: (target as Field).value });
-          if (step.widget) await fillDatePicker(target as HTMLInputElement, iso, step.widget.format);
-          else setField(target, applyTransforms(iso, step.transforms), undo);
+          const how = step.widget ? await fillDatePicker(target as HTMLInputElement, iso, step.widget.format) : undefined;
+          if (!step.widget) setField(target, applyTransforms(iso, step.transforms), undo);
+          if (how === "directo") {
+            // Sin calendario el portal puede descartar el valor (TextBox de solo lectura): marcarlo para revisión.
+            target.style.outline = "4px solid #b83b31";
+            dateNotice(step.label);
+          }
           filledHere += 1;
-          await record(step, forcedDate || step.source?.type === "prompt" ? "missing" : step.source?.type === "patient" ? "direct" : "derived", "filled");
+          await record(step, how === "directo" || forcedDate || step.source?.type === "prompt" ? "missing" : step.source?.type === "patient" ? "direct" : "derived", "filled");
           completed = true;
           continue;
         }
@@ -212,6 +217,17 @@ function askForcedDate(real: unknown): string | undefined {
     shown
   );
   return answer === null || !answer.trim() ? undefined : answer.trim();
+}
+
+function dateNotice(label: string): void {
+  const host = document.createElement("div");
+  host.id = "hekate-date-notice";
+  host.style.cssText = "position:fixed;inset:12px auto auto 12px;z-index:2147483647";
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `${panelStyles()}<aside role="alert"><h1>Verifica la fecha</h1><p></p></aside>`;
+  shadow.querySelector("p")!.textContent = `«${label}»: no pude usar el calendario y escribí la fecha directo. Verifica que SOM la conserve al guardar.`;
+  document.documentElement.append(host);
+  setTimeout(() => host.remove(), 8_000);
 }
 
 function waitBanner(label: string): () => void {

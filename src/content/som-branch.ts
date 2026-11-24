@@ -79,10 +79,10 @@ async function switchState(recipeId: string, next: number | null, flow: ReplayFl
   return { recipe: response.recipe, state: response.state };
 }
 
+/** Solo el primer paso: el clic en ConsultaMedica de la tarjeta (el flujo ya lo hizo). Modales posteriores se conservan. */
 function leadingConsultaSteps(recipe: Recipe): number {
-  let count = 0;
-  while (recipe.steps[count] && recipe.steps[count]!.action !== "set" && /CONSULTA/.test(normalizeSom(recipe.steps[count]!.label).replace(/\s/g, ""))) count += 1;
-  return count;
+  const first = recipe.steps[0];
+  return first && first.action !== "set" && /CONSULTA/.test(normalizeSom(first.label).replace(/\s/g, "")) ? 1 : 0;
 }
 
 /* ---------- Lectura de la página de resultados ---------- */
