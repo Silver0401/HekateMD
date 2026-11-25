@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyTransforms, conditionMatches, isRecipe } from "./recipe";
+import { applyTransforms, conditionMatches, isRecipe, MOTIVO_CONSULTA, withPortalDefaults } from "./recipe";
 import { RECIPE_VERSION, type Recipe } from "./types";
 
 const recipe: Recipe = {
@@ -58,4 +58,14 @@ test("recorrido con guardado automático y ranura sin llenar es válido", async 
   };
   assert.equal(isRecipe({ ...base, autoSave: true }), true);
   assert.equal(isRecipe({ ...base, autoSave: "sí" }), false);
+});
+
+test("motivo de consulta siempre va como «malestar» (Cronos no lo tiene)", () => {
+  const base = { id: "m", action: "set" as const, selectors: [{ strategy: "id" as const, value: "#MainContent_txtMotivo" }], page: { origin: "http://10.0.1.140", path: "/x" } };
+  const motivo = withPortalDefaults({ ...base, label: "Motivo de consulta", source: { type: "skip" } });
+  assert.deepEqual(motivo.source, { type: "fixed", value: MOTIVO_CONSULTA });
+  const porId = withPortalDefaults({ ...base, label: "Campo", source: { type: "prompt" } });
+  assert.deepEqual(porId.source, { type: "fixed", value: "malestar" });
+  const otro = withPortalDefaults({ ...base, label: "Padecimiento actual", selectors: [{ strategy: "id", value: "#txtPadecimiento" }], source: { type: "skip" } });
+  assert.deepEqual(otro.source, { type: "skip" });
 });

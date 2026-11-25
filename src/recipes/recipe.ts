@@ -1,7 +1,7 @@
 import { sexGroup } from "./options";
 import { isLearnableFieldKey } from "../connectors/field-keys";
 import type { SelectorRef } from "../connectors/selectors";
-import { RECIPE_VERSION, type Recipe, type StepCondition, type Transform, type TransformSpec } from "./types";
+import { RECIPE_VERSION, type Recipe, type RecipeStep, type StepCondition, type Transform, type TransformSpec } from "./types";
 
 export const defaultTransform: Transform = {
   apply(value, spec) {
@@ -100,4 +100,14 @@ export function toIsoDate(value: unknown): string | null {
 
 function record(value: unknown): value is Record<string, any> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** SOM_Plus: Cronos no tiene motivo de consulta; el portal lo exige, así que siempre va «malestar». */
+export const MOTIVO_CONSULTA = "malestar";
+
+export function withPortalDefaults(step: RecipeStep): RecipeStep {
+  if (step.action !== "set" || step.widget) return step;
+  const signals = [step.label, ...step.selectors.map((selector) => selector.value)].join(" ");
+  if (!/motivo/i.test(signals.normalize("NFD").replace(/\p{Diacritic}/gu, ""))) return step;
+  return { ...step, source: { type: "fixed", value: MOTIVO_CONSULTA } };
 }

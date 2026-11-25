@@ -99,10 +99,11 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
       return;
     }
     const forcedPause = isSaveControl(target);
-    const pause = forcedPause || isSubmitControl(target);
+    // Solo guardar es pausa; lupa, Nuevo, Aceptar, Sí… (submit/imagen de WebForms) se reproducen como clic.
+    const pause = forcedPause;
     // El clic sigue su curso: el portal guarda la sección con el paciente de prueba.
     const step: DraftRecipeStep = { ...stepFor(target, pause ? "checkpoint" : "click"), ...(forcedPause ? { forcedPause } : {}) };
-    if (watch && !pause) watch.clickIds.push(step.id); // posible celda del calendario
+    if (watch && !pause && !isSubmitControl(target)) watch.clickIds.push(step.id); // posible celda del calendario
     send(step);
     if (pause) feedback.textContent = `«${controlText(target) || "Guardar"}» quedó como pausa: al reproducir lo pulsas tú.`;
   };

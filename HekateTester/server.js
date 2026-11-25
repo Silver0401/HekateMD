@@ -402,11 +402,9 @@ function modals(section) {
     <p><input type="button" id="MainContent_btnEnviarSms" value="Enviar" onclick="hkSms()"> <input type="button" id="MainContent_btnSalirSms" value="Salir" hidden onclick="hkCerrar('mdlSms')"></p></div></div>
   <div class="overlay" id="mdlConfirmar" hidden><div class="modal"><h3>Confirmación</h3><p>¿Desea guardar la consulta?</p>
     <p><input type="button" id="${ID}btnAceptar" value="Aceptar" onclick="hkCargar()"> <input type="button" id="${ID}btnCancelar" value="Cancelar" onclick="hkCerrar('mdlConfirmar')"></p></div></div>
-  <div class="overlay" id="mdlAviso" hidden><div class="modal"><h3>Aviso</h3><p>Paciente con alergia registrada a penicilina.</p>
-    <p><input type="button" id="${ID}btnEnterado" value="Enterado" onclick="hkCerrar('mdlAviso')"></p></div></div>
   <div class="overlay" id="mdlCargando" hidden><div class="modal"><h3>Cargando…</h3><p>Guardando información, espere.</p></div></div>
   <script>
-    var HK = { confirm: ${Boolean(section.confirmModal)}, alert: ${Boolean(section.alertModal)} };
+    var HK = { confirm: ${Boolean(section.confirmModal)} };
     function hkNoDatos(box){ document.querySelectorAll('.hk-check').forEach(function(c){ c.disabled = box.checked; if (box.checked) c.checked = false; }); }
     function hkGuardar(e){ e.preventDefault(); if (HK.confirm) hkShow('mdlConfirmar'); else hkCargar(); return false; }
     function hkCargar(){ hkCerrar('mdlConfirmar'); hkShow('mdlCargando'); setTimeout(function(){ document.getElementById('aspnetForm').submit(); }, 30); }
@@ -420,7 +418,6 @@ function modals(section) {
         document.getElementById('${ID}hdnSinMonedero').value = '1'; document.getElementById('MainContent_lblMonedero').textContent = 'Permitido sin monedero';
       }, 2000);
     }
-    if (HK.alert) setTimeout(function(){ hkShow('mdlAviso'); }, 800);
   </script>`;
 }
 

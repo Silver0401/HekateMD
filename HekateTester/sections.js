@@ -58,7 +58,6 @@ export const SECTIONS = [
     id: "consulta",
     title: "Consulta",
     kind: "consulta",
-    alertModal: true,
     confirmModal: true,
     tipo: { name: "ddlTipoConsulta", label: "Tipo de consulta", type: "select", options: [["", "Seleccione"], ["1", "PRIMERA VEZ"], ["2", "NUEVO PADECIMIENTO"], ["3", "SUBSECUENTE"], ["4", "CONTROL"]] },
     texts: [

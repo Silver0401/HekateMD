@@ -1,9 +1,9 @@
 import { dispatchEvents, setNativeChecked, setNativeValue, type UndoEntry } from "../connectors/learned-fill";
 import { resolveFrame, resolveTarget } from "../connectors/selectors";
 import type { FieldFillResult } from "../connectors/types";
-import { applyTransforms, conditionMatches, toIsoDate } from "../recipes/recipe";
+import { applyTransforms, conditionMatches, toIsoDate, withPortalDefaults } from "../recipes/recipe";
 import type { Recipe, RecipeStep } from "../recipes/types";
-import { isSaveControl } from "../connectors/save-controls";
+import { isSaveControl, isSubmitControl } from "../connectors/save-controls";
 import { matchOption } from "../recipes/options";
 import { randomId } from "../shared/random-id";
 import type { ReplayFlow, ReplayState, ReviewState, SegmentResult } from "../shared/session";
@@ -55,7 +55,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
 
   for (let index = state.next; index < recipe.steps.length; index += 1) {
     if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
-    const step = recipe.steps[index]!;
+    const step = withPortalDefaults(recipe.steps[index]!);
     // Tras «Permitir sin MDA» u otra pausa del flujo, el primer paso espera a que el usuario llegue a la pantalla.
     const waitingFirst = Boolean(flow?.waitFirst) && index === state.next;
     const timeout = waitingFirst ? 600_000 : recipe.timeoutMs;
@@ -71,6 +71,13 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           const root = await waitForRoot(step, timeout);
           const target = await waitForTarget(step, root, undefined, timeout);
           await progress({ next: index + 1 });
+          if (!isSaveControl(target)) {
+            // Lupa, Nuevo, Aceptar, Sí… (submit/imagen de WebForms que no guardan): HEKATE los pulsa sin pausa.
+            removeBanner();
+            if (await pressAndSettle(target, followingStep(recipe, index, payload))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
+            completed = true;
+            continue;
+          }
           const transactionId = await finishUndo();
           // En «Buscar» el último botón no termina: tras los resultados viene la rama.
           const isLast = !inSearch && recipe.steps.slice(index + 1).every((next) => !conditionMatches(next.condition, payload));
@@ -152,8 +159,12 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
         }
         await progress({ next: index + 1 });
         if (step.action === "click") {
-          click(target);
-          await sleep(1_000);
+          if (isSubmitControl(target)) {
+            if (await pressAndSettle(target, followingStep(recipe, index, payload))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
+          } else {
+            click(target);
+            await sleep(1_000);
+          }
         } else {
           setField(target, value, undo);
           filledHere += 1;
@@ -240,6 +251,26 @@ function waitBanner(label: string): () => void {
   shadow.querySelector("p")!.textContent = `Resuelve lo pendiente en el portal. En cuanto aparezca «${label}», HEKATE sigue sola.`;
   document.documentElement.append(host);
   return () => host.remove();
+}
+
+function followingStep(recipe: Recipe, index: number, payload: Record<string, unknown>): RecipeStep | undefined {
+  return recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
+}
+
+/**
+ * Pulsa un botón que envía el formulario o abre un modal y espera a que el portal reaccione.
+ * true = la página está navegando (la reproducción sigue en la página nueva).
+ */
+async function pressAndSettle(target: HTMLElement, following: RecipeStep | undefined): Promise<boolean> {
+  const wasReady = stepReady(following);
+  click(target);
+  const started = Date.now();
+  while (Date.now() - started < 10_000) {
+    await sleep(250);
+    if (unloading) return true;
+    if (following && !wasReady && stepReady(following)) return false;
+  }
+  return unloading;
 }
 
 function valueFor(step: RecipeStep, payload: Record<string, unknown>): unknown {
