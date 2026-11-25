@@ -9,10 +9,28 @@ import { dispatchEvents, setNativeValue } from "../connectors/learned-fill";
 export async function fillDatePicker(input: HTMLInputElement, isoDate: string, format: "DD/MM/YYYY" | "YYYY-MM-DD" = "DD/MM/YYYY"): Promise<"calendario" | "directo"> {
   const [year, month, day] = isoDate.split("-").map(Number) as [number, number, number];
   const doc = input.ownerDocument;
+
+  // SOM: el botón imagen abre el selector nativo de un input type=date junto al campo; su script
+  // copia la fecha al texto de solo lectura. El selector nativo no es DOM: se fija la fecha en ese input.
+  const native = nativeDateFor(input);
+  if (native) {
+    setNativeValue(native, isoDate);
+    dispatchEvents(native);
+    await sleep(300);
+    if (sameDate(input.value, year, month, day)) return "calendario";
+  }
+
   const before = new Set(visibleElements(doc));
   press(input);
   input.focus();
   await sleep(350);
+  if (!fresh(doc, before, input).length) {
+    const opener = openerFor(input);
+    if (opener) {
+      press(opener);
+      await sleep(350);
+    }
+  }
 
   try {
     await pickYear(doc, before, input, year);
@@ -30,6 +48,26 @@ export async function fillDatePicker(input: HTMLInputElement, isoDate: string, f
   dispatchEvents(input);
   if (sameDate(input.value, year, month, day)) return "directo";
   throw new Error("No pude elegir la fecha en el calendario del portal. Elígela tú y pulsa «Saltar».");
+}
+
+/** input type=date (aunque esté oculto) en el mismo bloque que el campo de texto. */
+export function nativeDateFor(input: HTMLInputElement): HTMLInputElement | null {
+  if (input.type === "date") return null;
+  let container: Element | null = input.parentElement;
+  for (let level = 0; container && level < 3; level += 1, container = container.parentElement) {
+    const found = Array.from(container.querySelectorAll<HTMLInputElement>("input[type=date]")).find((item) => item !== input);
+    if (found) return found;
+    if (container.querySelectorAll("input[type=text], input:not([type])").length > 1) break; // ya es otra fila con más campos
+  }
+  return null;
+}
+
+/** Botón (imagen, botón o enlace) junto al campo que abre el calendario. */
+function openerFor(input: HTMLInputElement): HTMLElement | null {
+  const container = input.parentElement;
+  if (!container) return null;
+  return Array.from(container.querySelectorAll<HTMLElement>("input[type=image], input[type=button], button, a, img"))
+    .find((element) => element !== input && element.getClientRects().length > 0) ?? null;
 }
 
 async function pickYear(doc: Document, before: Set<Element>, input: HTMLInputElement, year: number): Promise<void> {

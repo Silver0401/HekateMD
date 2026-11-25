@@ -475,7 +475,7 @@ const SOM_RECIPES = [
   ]),
   somRecipe("e2e-subsecuente", "SOM Subsecuente", "HistoriaClinica.aspx", [
     // Grabado desde la tarjeta: el flujo ya pulsó ConsultaMedica y lo salta.
-    somStep("checkpoint", "ConsultaMedica", "#MainContent_rptPacientes_imgConsulta_0", "BuscarPaciente.aspx"),
+    somStep("checkpoint", "ConsultaMedica", "#MainContent_lvResultado_ctrl0_imgConsulta_0", "BuscarPaciente.aspx"),
     ...consultaSteps()
   ])
 ];
@@ -540,6 +540,13 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
     expect(subsecuente.secciones.consulta).toMatchObject({ ddlTipoConsulta: "2", txtPEEA: "Evolución ficticia para prueba local." });
     expect(state.pacientes.filter((item: any) => item.nombre === "ADA")).toHaveLength(1);
 
+    // 2b) Sin monedero pero con «Permitir sin MDA» → modal de servicio → Consulta Médica → Subsecuente.
+    await somEstado(ada.id, "permitir");
+    await runSomFlow(som, clinic);
+    await expect.poll(async () => (await somState()).visitas[ada.id].filter((visita: any) => visita.terminada).length, { timeout: 60_000 }).toBe(3);
+    state = await somState();
+    expect(state.visitas[ada.id][2]).toMatchObject({ desde: "consulta", secciones: { consulta: { ddlTipoConsulta: "2" } } });
+
     // 3) SOM le exige monedero → alta nueva; HEKATE pregunta la fecha (propone la real) y usa la que escribe el usuario.
     await somEstado(ada.id, "forzado");
     let asked = "";
@@ -559,18 +566,16 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
   }
 });
 
-test("graba la fecha de un calendario sin teclado como un solo paso", async () => {
+test("graba la fecha del calendario nativo junto a un campo de solo lectura como un solo paso", async () => {
   const tester: ChildProcess = spawn(process.execPath, [resolve("HekateTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "0", NO_PRINT: "1" }, stdio: "ignore" });
   try {
     await expect.poll(async () => (await fetch(`${SOM}/api/estado`).catch(() => null))?.ok ?? false, { timeout: 15_000 }).toBe(true);
     const som = await context.newPage();
     await som.goto(`${SOM}${SOM_PAGES}/BuscarPaciente.aspx`);
     await startRecording(som);
-    await som.locator("#MainContent_txtFechaNac").click();
-    for (let page = 0; page < 3; page += 1) await som.locator(".cal-prev").click();
-    await som.locator("td.cal-anio", { hasText: "1990" }).click();
-    await som.locator("td.cal-mes", { hasText: "Ene" }).click();
-    await som.locator("td.cal-dia:not(.cal-otro)", { hasText: /^1$/ }).click();
+    // Como SOM: botón imagen → selector nativo (input type=date oculto) → el portal copia dd/mm/aaaa al texto.
+    await som.locator("#MainContent_imgtxtFechaNac").click();
+    await som.locator("#MainContent_txtFechaNac_cal").fill("1990-01-01", { force: true });
     await expect(som.locator("#MainContent_txtFechaNac")).toHaveValue("01/01/1990");
     const tabId = await tabIdFor(som.url());
     await expect.poll(async () => worker.evaluate(async (tabId) => JSON.stringify((await chrome.storage.session.get(`recording:${tabId}`))[`recording:${tabId}`]?.steps ?? []), tabId)).toContain("datepicker");

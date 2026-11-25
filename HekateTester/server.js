@@ -41,7 +41,7 @@ function sembrar() {
 }
 
 function crearPaciente({ nombre, apPaterno, apMaterno = "", fechaNac, estado = "monedero", origen = "tester" }) {
-  const paciente = { id: String(siguienteId++), nombre: norm(nombre), apPaterno: norm(apPaterno), apMaterno: norm(apMaterno), fechaNac, estado, consultas: 0, permitidoHoy: false, origen };
+  const paciente = { id: String(siguienteId++), nombre: norm(nombre), apPaterno: norm(apPaterno), apMaterno: norm(apMaterno), fechaNac, estado, consultas: 0, origen };
   pacientes.push(paciente);
   return paciente;
 }
@@ -73,20 +73,21 @@ app.post(`${BASE}/BuscarPaciente.aspx`, lento, (req, res) => {
     fecha: body[`${P}txtFechaNac`] ?? ""
   };
 
-  if (String(body.__EVENTTARGET ?? "").endsWith("$lnkPermitir")) {
+  if (body.__EVENTTARGET === `${P}btnConsultaMedica`) {
+    // «Permitir sin MDA» → modal de servicio → «Consulta Médica»: abre la consulta sin monedero.
     const paciente = pacientes.find((item) => item.id === body.__EVENTARGUMENT);
-    if (paciente) paciente.permitidoHoy = true;
-    return res.send(buscador({ valores, resultados: buscar(valores) }));
+    if (!paciente || paciente.estado !== "permitir") return res.send(buscador({ valores, resultados: buscar(valores), error: "Es necesario registrar el Monedero del Ahorro para continuar." }));
+    iniciarVisita(paciente.id, CONSULTA);
+    return res.redirect(303, `${BASE}/HistoriaClinica.aspx?pac=${paciente.id}`);
   }
 
-  const consulta = Object.keys(body).map((key) => /^ctl00\$MainContent\$rptPacientes\$ctl(\d+)\$imgConsulta\.x$/.exec(key)).find(Boolean);
+  const consulta = Object.keys(body).map((key) => /^ctl00\$MainContent\$lvResultado\$ctrl(\d+)\$imgConsulta\.x$/.exec(key)).find(Boolean);
   if (consulta) {
-    const paciente = pacientes.find((item) => item.id === body[`${P}rptPacientes$ctl${consulta[1]}$hdnId`]);
+    const paciente = pacientes.find((item) => item.id === body[`${P}lvResultado$ctrl${consulta[1]}$hdnId`]);
     if (!paciente) return res.send(buscador({ valores, mensaje: "El paciente ya no existe." }));
-    if (paciente.estado !== "monedero" && !paciente.permitidoHoy) {
+    if (paciente.estado !== "monedero") {
       return res.send(buscador({ valores, resultados: buscar(valores), error: "Es necesario registrar el Monedero del Ahorro para continuar." }));
     }
-    paciente.permitidoHoy = false;
     iniciarVisita(paciente.id, CONSULTA);
     return res.redirect(303, `${BASE}/HistoriaClinica.aspx?pac=${paciente.id}`);
   }
@@ -241,6 +242,7 @@ function pacienteOr404(req, res) {
 const ICONO = {
   lupa: svg('<circle cx="10" cy="10" r="6" fill="none" stroke="#1f4e79" stroke-width="3"/><path d="M15 15l6 6" stroke="#1f4e79" stroke-width="3"/>'),
   nuevo: svg('<circle cx="12" cy="12" r="10" fill="#2e7d32"/><path d="M12 6v12M6 12h12" stroke="#fff" stroke-width="3"/>'),
+  calendario: svg('<rect x="3" y="5" width="18" height="16" rx="2" fill="#fff" stroke="#1f4e79" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="#1f4e79" stroke-width="2"/>'),
   consulta: svg('<rect x="3" y="3" width="18" height="18" rx="3" fill="#1f4e79"/><path d="M12 7v10M7 12h10" stroke="#fff" stroke-width="3"/>')
 };
 
@@ -261,11 +263,11 @@ function buscador({ valores = {}, resultados, error, mensaje, alta }) {
           ${campo("txtNombre", "Nombre", valores.nombre)}
           ${campo("txtApPaterno", "Apellido Paterno", valores.apPaterno)}
           ${campo("txtApMaterno", "Apellido Materno", valores.apMaterno)}
-          ${campo("txtFechaNac", "Fecha de Nacimiento", valores.fecha, 'class="fecha" readonly placeholder="dd/mm/aaaa" autocomplete="off"')}
+          ${campoFecha("txtFechaNac", "Fecha de Nacimiento", valores.fecha)}
         </table>
         <p class="acciones">
           <input type="image" name="imgBuscar" id="imgBuscar" src="${ICONO.lupa}" alt="Buscar" title="Buscar">
-          <input type="image" name="${P}imgNuevo" id="MainContent_imgNuevo" src="${ICONO.nuevo}" alt="Nuevo" title="Registrar paciente nuevo" onclick="hkShow('mdlServicio'); return false;">
+          <input type="image" name="${P}imgNuevo" id="MainContent_imgNuevo" src="${ICONO.nuevo}" alt="Nuevo" title="Registrar paciente nuevo" onclick="document.getElementById('MainContent_hdnPermitir').value=''; hkShow('mdlServicio'); return false;">
         </p>
       </fieldset>
       ${error ? `<p class="error" id="MainContent_lblError">${escape(error)}</p>` : ""}
@@ -273,7 +275,8 @@ function buscador({ valores = {}, resultados, error, mensaje, alta }) {
       <div id="MainContent_pnlResultados">${tarjetas}</div>
 
       <div class="overlay" id="mdlServicio" hidden><div class="modal"><h3>Seleccione el servicio</h3>
-        <p><input type="button" id="MainContent_btnConsultaMedica" value="Consulta Médica" onclick="hkCerrar('mdlServicio'); hkShow('mdlDatosBasicos')">
+        <input type="hidden" name="${P}hdnPermitir" id="MainContent_hdnPermitir" value="">
+        <p><input type="button" id="MainContent_btnConsultaMedica" value="Consulta Médica" onclick="hkServicio()">
         <input type="button" id="MainContent_btnSignos" value="Toma de signos" disabled>
         <input type="button" id="MainContent_btnCancelarServicio" value="Cancelar" onclick="hkCerrar('mdlServicio')"></p></div></div>
 
@@ -282,7 +285,7 @@ function buscador({ valores = {}, resultados, error, mensaje, alta }) {
           ${campo("txtAltaNombre", "Nombre")}
           ${campo("txtAltaApPaterno", "Apellido Paterno")}
           ${campo("txtAltaApMaterno", "Apellido Materno")}
-          ${campo("txtAltaFechaNac", "Fecha de Nacimiento", "", 'class="fecha" readonly placeholder="dd/mm/aaaa" autocomplete="off"')}
+          ${campoFecha("txtAltaFechaNac", "Fecha de Nacimiento", "")}
         </table>
         <p><input type="submit" name="${P}btnAceptarAlta" id="MainContent_btnAceptarAlta" value="Aceptar"> <input type="button" id="MainContent_btnCancelarAlta" value="Cancelar" onclick="hkCerrar('mdlDatosBasicos')"></p></div></div>
 
@@ -298,6 +301,12 @@ function buscador({ valores = {}, resultados, error, mensaje, alta }) {
     <script src="/SOM_Plus/Scripts/calendario.js"></script>
     <script>
       function __doPostBack(target, argument) { var f = document.getElementById('aspnetForm'); f.__EVENTTARGET.value = target; f.__EVENTARGUMENT.value = argument; f.submit(); }
+      function hkPermitir(id) { document.getElementById('MainContent_hdnPermitir').value = id; hkShow('mdlServicio'); }
+      function hkServicio() {
+        var permitir = document.getElementById('MainContent_hdnPermitir').value;
+        hkCerrar('mdlServicio');
+        if (permitir) __doPostBack('${P}btnConsultaMedica', permitir); else hkShow('mdlDatosBasicos');
+      }
       function hkImprimir() {
         var ventana = window.open('${BASE}/AvisoPrivacidad.aspx?alta=${escape(alta ?? "")}', '_blank');
         var habilitar = function () { document.getElementById('MainContent_btnAceptarAviso').disabled = false; };
@@ -307,19 +316,31 @@ function buscador({ valores = {}, resultados, error, mensaje, alta }) {
     </script>`);
 }
 
+/** Como SOM: texto de solo lectura + botón imagen que abre el calendario nativo (input type=date oculto). */
+function campoFecha(name, label, value) {
+  return `<tr><td class="lbl">${label}:</td><td><input type="text" name="${P}${name}" id="MainContent_${name}" value="${escape(value ?? "")}" size="12" class="fecha" readonly placeholder="dd/mm/aaaa">
+    <input type="image" name="${P}img${name}" id="MainContent_img${name}" src="${ICONO.calendario}" alt="Calendario" title="Calendario" onclick="return hkCalendario('MainContent_${name}')">
+    <input type="date" id="MainContent_${name}_cal" class="cal-nativo" tabindex="-1" onchange="hkFechaElegida('MainContent_${name}', this.value)"></td></tr>`;
+}
+
 function tarjeta(paciente, index) {
-  const ctl = `${P}rptPacientes$ctl${String(index).padStart(2, "0")}$`;
-  const sinMonedero = paciente.estado !== "monedero" && !paciente.permitidoHoy;
-  const permitir = paciente.estado === "permitir" && !paciente.permitidoHoy;
-  return `<div class="tarjeta" id="MainContent_rptPacientes_pnlPaciente_${index}">
-    <span class="tj-nombre" id="MainContent_rptPacientes_lblNombre_${index}">${escape(nombreCompleto(paciente))}</span>
-    <span>Fecha de nacimiento: ${fechaMx(paciente.fechaNac)}</span>
-    <span>Edad: ${edad(paciente.fechaNac)} años</span>
-    ${sinMonedero ? `<span class="mda" id="MainContent_rptPacientes_lblMonedero_${index}">Es necesario registrar un Monedero del Ahorro</span>` : ""}
-    ${permitir ? `<a id="MainContent_rptPacientes_lnkPermitir_${index}" href="javascript:__doPostBack('${ctl}lnkPermitir','${paciente.id}')">Permitir sin MDA</a>` : ""}
-    <span class="tj-accion"><input type="image" name="${ctl}imgConsulta" id="MainContent_rptPacientes_imgConsulta_${index}" src="${ICONO.consulta}" alt="ConsultaMedica" title="ConsultaMedica"> ConsultaMedica</span>
-    <input type="hidden" name="${ctl}hdnId" value="${paciente.id}">
-  </div>`;
+  // Como SOM real: div del ListView con una tabla; textos y avisos arriba, opciones (tbody) abajo.
+  const ctl = `${P}lvResultado$ctrl${index}$`;
+  const sinMonedero = paciente.estado !== "monedero";
+  const permitir = paciente.estado === "permitir";
+  return `<div class="tarjeta" id="MainContent_lvResultado_ctrl${index}_pnlData_${index}"><table>
+    <tbody>
+      <tr><td class="tj-nombre"><span id="MainContent_lvResultado_ctrl${index}_lblNombre_${index}">${escape(nombreCompleto(paciente))}</span></td></tr>
+      <tr><td>Fecha de nacimiento: ${fechaMx(paciente.fechaNac)} · Edad: ${edad(paciente.fechaNac)} años</td></tr>
+      ${sinMonedero ? `<tr><td><span class="mda" id="MainContent_lvResultado_ctrl${index}_lblMonedero_${index}">Es necesario registrar un Monedero del Ahorro</span>
+        ${permitir ? ` <a id="MainContent_lvResultado_ctrl${index}_lnkPermitir_${index}" href="javascript:hkPermitir('${paciente.id}')">Permitir sin MDA</a>` : ""}</td></tr>` : ""}
+    </tbody>
+    <tbody class="tj-opciones"><tr>
+      <td><input type="image" name="${ctl}imgConsulta" id="MainContent_lvResultado_ctrl${index}_imgConsulta_${index}" src="${ICONO.consulta}" alt="ConsultaMedica" title="ConsultaMedica"> ConsultaMedica</td>
+      <td><input type="image" name="${ctl}imgHistorial" id="MainContent_lvResultado_ctrl${index}_imgHistorial_${index}" src="${ICONO.lupa}" alt="Historial" title="Historial"> Historial</td>
+      <td><input type="hidden" name="${ctl}hdnId" value="${paciente.id}"></td>
+    </tr></tbody>
+  </table></div>`;
 }
 
 /* ---------- Render: historia clínica ---------- */
@@ -329,7 +350,7 @@ function seccion(paciente, section, index) {
   if (section.kind === "identificacion") {
     const fijos = section.fixed.map((field) => `<tr><td class="lbl">${field.label}:</td><td><input type="text" readonly class="solo-lectura" name="${P}${field.name}" id="${ID}${field.name}" value="${escape(field.key === "fechaNac" ? fechaMx(paciente.fechaNac) : paciente[field.key])}" size="40"></td></tr>`).join("");
     body = `<table>${fijos}${section.fields.map(fieldRow).join("")}
-        <tr><td class="lbl">Monedero del Ahorro:</td><td><span id="MainContent_lblMonedero">Sin monedero</span> · <a href="#" id="MainContent_lnkPermitirSinMonedero" onclick="hkShow('mdlSms'); return false;">Permitir sin Monedero</a><input type="hidden" name="${P}hdnSinMonedero" id="${ID}hdnSinMonedero" value=""></td></tr>
+        <tr><td class="lbl">Monedero del Ahorro:</td><td><span id="MainContent_lblMonedero">Sin monedero</span> · <a href="javascript:hkShow('mdlSms')" id="MainContent_lnkPermitirSinMonedero">Permitir sin Monedero</a><input type="hidden" name="${P}hdnSinMonedero" id="${ID}hdnSinMonedero" value=""></td></tr>
       </table>
       <div class="relleno">Domicilio, contacto de emergencia y demás datos opcionales…</div>
       <h3>Interrogatorio</h3>
@@ -444,10 +465,11 @@ function page(title, body) {
     .grid{border-collapse:collapse;background:#fff}.grid td,.grid th{border:1px solid #bbb}
     .checks td{padding:1px 6px}.nodata{font-weight:bold}.solo-lectura{background:#eee}.relleno{height:420px;color:#888;padding:8px}
     .acciones input{margin-right:10px}
-    .tarjeta{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;background:#fff;border:1px solid #9ab;margin:8px 0;padding:8px 10px}.tj-nombre{font-weight:bold;width:100%}
-    .mda{color:#b00;font-weight:bold}.tj-accion{margin-left:auto}
+    .tarjeta{background:#fff;border:1px solid #9ab;margin:8px 0;padding:6px 8px}.tj-nombre{font-weight:bold}.tj-opciones td{padding-right:18px}
+    .mda{color:#b00;font-weight:bold}
     .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10}
     .overlay[hidden]{display:none}.modal{background:#fff;padding:14px 18px;border:1px solid #666;min-width:300px}
+    .cal-nativo{width:1px;height:1px;border:0;padding:0;opacity:0}.fecha+input{vertical-align:middle;margin-left:4px}
     .calendario{position:absolute;z-index:100;background:#fff;border:1px solid #1f4e79;padding:4px;font:12px Arial;box-shadow:0 4px 12px rgba(0,0,0,.3)}
     .cal-encabezado{display:flex;justify-content:space-between;font-weight:bold;padding:3px}.cal-nav{cursor:pointer;padding:0 8px}
     .calendario td{text-align:center;cursor:pointer;padding:4px 6px}.calendario td:hover{background:#dde8f3}.cal-otro{color:#bbb}.cal-semana{word-spacing:12px;color:#666;padding-left:6px}

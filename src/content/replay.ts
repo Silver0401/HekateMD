@@ -79,13 +79,13 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           if (isLast) {
             await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
             showReview(recipe, review, false, step.label, target);
-            if (auto && await countdown(step.label)) target.click();
+            if (auto && await countdown(step.label)) click(target);
             return { ok: true, status: "done", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
           }
           const following = recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
           showCheckpoint(index, step, target, following, () => void runReplay(recipe, { ...state, ...(flow ? { flow } : {}), next: index + 1, review, fields }, payload));
           if (auto) {
-            void countdown(step.label).then((go) => { if (go) target.click(); });
+            void countdown(step.label).then((go) => { if (go) click(target); });
           }
           return { ok: true, status: "checkpoint", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
         }
@@ -327,6 +327,15 @@ function actionable(element: HTMLElement): boolean {
 
 export function click(element: HTMLElement): void {
   const view = element.ownerDocument.defaultView!;
+  const scriptLink = element.closest<HTMLAnchorElement>("a[href^='javascript:' i]");
+  if (scriptLink && element.ownerDocument === document) {
+    // Enlaces de WebForms (javascript:__doPostBack): Chrome no los ejecuta si los pulsa una extensión.
+    // Se pulsan desde el contexto de la página (permiso del portal activado).
+    const token = randomId();
+    scriptLink.setAttribute("data-hekate-click", token);
+    void chrome.runtime.sendMessage({ type: "page:click", token });
+    return;
+  }
   const pointer = (type: string) => element.dispatchEvent(new view.PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
   const mouse = (type: string) => element.dispatchEvent(new view.MouseEvent(type, { bubbles: true, button: 0 }));
   pointer("pointerdown");

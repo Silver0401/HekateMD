@@ -161,6 +161,22 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
         return startReplay(message.recipeId, message.payload, message.patientId, message.tabId);
       case "replay:resume":
         return resumeReplay(message.tabId);
+      case "page:click": {
+        if (senderTab === undefined) return { ok: false };
+        const [result] = await chrome.scripting.executeScript({
+          target: { tabId: senderTab, frameIds: [sender.frameId ?? 0] },
+          world: "MAIN",
+          func: (token: string) => {
+            const element = document.querySelector<HTMLElement>(`[data-hekate-click="${token}"]`);
+            if (!element) return false;
+            element.removeAttribute("data-hekate-click");
+            element.click();
+            return true;
+          },
+          args: [message.token]
+        });
+        return { ok: Boolean(result?.result) };
+      }
       case "flow:start":
         return startFlow(message.payload, message.patientId, message.tabId);
       case "replay:switch":
@@ -503,6 +519,8 @@ function isInternalMessage(value: unknown): value is InternalMessage {
     case "router:status": case "auth:list": case "demo:run": case "fill:undo": case "portal:sync":
     case "session:hello": case "rec:get": case "rec:clear":
       return true;
+    case "page:click":
+      return typeof message.token === "string" && /^[\w-]{8,64}$/.test(message.token);
     case "rec:remove":
       return Array.isArray(message.ids) && message.ids.every((id) => typeof id === "string");
     case "flow:start":

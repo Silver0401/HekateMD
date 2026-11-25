@@ -21,6 +21,7 @@ export type InternalMessage =
   | { type: "rec:upsert"; step: DraftRecipeStep }
   | { type: "rec:get" }
   | { type: "rec:remove"; ids: string[] }
+  | { type: "page:click"; token: string }
   | { type: "rec:clear" }
   | { type: "session:hello" }
   | { type: "portal:sync" }

@@ -92,6 +92,12 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     if (isDateCandidate(origin)) startWatch(origin);
     const target = origin.closest<HTMLElement>(CLICKABLE);
     if (!target) return;
+    // Botón de calendario junto a un campo de solo lectura: no es un paso; se vigila el campo.
+    const dateField = isSaveControl(target) ? null : readonlyDateNear(target);
+    if (dateField) {
+      startWatch(dateField);
+      return;
+    }
     const forcedPause = isSaveControl(target);
     const pause = forcedPause || isSubmitControl(target);
     // El clic sigue su curso: el portal guarda la sección con el paciente de prueba.
@@ -105,6 +111,14 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     const target = event.composedPath()[0] ?? event.target;
     if (!isField(target) || (isTag(target, "INPUT") && ["submit", "button", "hidden", "image", "reset"].includes((target as HTMLInputElement).type))) return;
     if (isTag(target, "INPUT") && (target as HTMLInputElement).type === "radio" && !(target as HTMLInputElement).checked) return;
+    // Selector nativo (input type=date oculto) que llena un texto de solo lectura: se graba el texto, no este input.
+    if (isTag(target, "INPUT") && (target as HTMLInputElement).type === "date") {
+      const field = readonlyDateNear(target);
+      if (field) {
+        startWatch(field);
+        return;
+      }
+    }
     if (event.type === "input" && event.isTrusted && (event as InputEvent).inputType) typed.add(target);
     if (isDateCandidate(target) && !typed.has(target) && (target.readOnly || watch?.input === target)) {
       emitPicker(target);
@@ -262,6 +276,13 @@ function cellLabel(target: HTMLElement): string {
   const previous = cell?.previousElementSibling;
   const text = previous?.textContent?.trim().replace(/\s+/g, " ").replace(/[:*]+$/, "").trim() ?? "";
   return text.length > 0 && text.length <= 80 ? text : "";
+}
+
+/** Campo de texto de solo lectura en el mismo bloque que un botón de calendario o un input type=date. */
+function readonlyDateNear(element: HTMLElement): HTMLInputElement | null {
+  const container = element.parentElement;
+  if (!container) return null;
+  return Array.from(container.querySelectorAll<HTMLInputElement>("input[readonly]")).find((input) => input !== element && isDateCandidate(input) && input.type !== "date") ?? null;
 }
 
 /** Campo de texto que podría ser un calendario (solo lectura o sin teclado). */

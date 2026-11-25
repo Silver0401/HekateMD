@@ -1,4 +1,5 @@
 import { controlText } from "../connectors/save-controls";
+import { resolveTarget } from "../connectors/selectors";
 import {
   MDA_PATTERN, NOT_FOUND_PATTERN, PERMIT_PATTERN, classifyCard, decideSearch, getSomFlow, nameTokens, normalizeSom, textHasName,
   type CardInfo, type CardKind
@@ -39,10 +40,31 @@ export async function branchAfterSearch(state: ReplayState, payload: Record<stri
     toast(choice.kind === "new" ? "Paciente no registrado en SOM → alta de paciente nuevo." : "SOM exige monedero a este expediente → alta nueva; tú decides la fecha.");
     return switchTo(config.nuevoId, 0, { stage: "nuevo", ...(choice.kind === "forced" ? { forced: true } : {}) }, state, payload);
   }
+  if (choice.kind === "permit") {
+    const card = found[choice.index]!;
+    const link = Array.from(card.element.querySelectorAll<HTMLElement>("a, input, button")).find((element) => visible(element) && PERMIT_PATTERN.test(normalizeSom(`${controlText(element)} ${element.textContent ?? ""}`)));
+    if (link) {
+      toast("Paciente sin monedero con «Permitir sin MDA» → Consulta Médica.");
+      const response = await switchState(config.subsecuenteId, null, { stage: "subsecuente", waitFirst: true });
+      if (!response) return stop("No se encontró el recorrido Subsecuente. Revisa el Flujo SOM en Opciones.");
+      link.scrollIntoView({ block: "center" });
+      click(link);
+      // Abre el modal de servicio: elegir «Consulta Médica» (salvo que el recorrido Subsecuente ya lo haga).
+      const button = await waitForElement(() => findServiceButton(card.element), 8_000, isUnloading);
+      if (isUnloading()) return { ok: true, status: "navigating" };
+      const nextStep = response.recipe.steps[response.state.next];
+      if (button && !(nextStep && resolveTarget(nextStep.selectors) === button)) {
+        click(button);
+        await sleep(1_200);
+        if (isUnloading()) return { ok: true, status: "navigating" };
+      }
+      return runSegment(response.recipe, { ...response.state, review: state.review, fields: state.fields }, payload);
+    }
+  }
   if (choice.kind === "manual" || choice.kind === "permit") {
     if (choice.kind === "permit") found[choice.index]!.element.style.outline = "4px solid #c28622";
     toast(choice.kind === "permit"
-      ? "Este paciente tiene «Permitir sin MDA». Resuélvelo tú y entra a ConsultaMedica: HEKATE sigue en la consulta."
+      ? "Este paciente tiene «Permitir sin MDA». Resuélvelo tú y entra a la consulta: HEKATE sigue en cuanto aparezca."
       : "Abre tú la consulta del paciente: HEKATE sigue en cuanto aparezca.", 10_000);
     return switchTo(config.subsecuenteId, null, { stage: "subsecuente", waitFirst: true }, state, payload);
   }
@@ -106,6 +128,13 @@ function collectCards(payload: Record<string, unknown>): FoundCard[] {
       if (nameElements.some((other) => other !== nameElement && parent.contains(other))) break;
       card = parent;
     }
+    // Avisos y botones pueden ir en bloques hermanos (SOM: textos en un tbody, opciones en otro): subir hasta incluir ConsultaMedica.
+    for (let level = 0; level < 4 && !controls.some((control) => card.contains(control)); level += 1) {
+      const parent = card.parentElement;
+      if (!parent || parent === document.body || hasSearchFields(parent)) break;
+      if (nameElements.some((other) => other !== nameElement && parent.contains(other))) break;
+      card = parent;
+    }
     if (!cards.includes(card)) cards.push(card);
   }
   // Resultados de otras personas: también cuentan (para no registrar a ciegas).
@@ -132,6 +161,23 @@ function isConsultaControl(element: HTMLElement): boolean {
   if (!isControl) return false;
   const text = normalizeSom(`${controlText(element)} ${element.textContent ?? ""} ${element.id}`).replace(/\s/g, "");
   return text.includes("CONSULTA") && !PERMIT_PATTERN.test(normalizeSom(element.textContent ?? ""));
+}
+
+/** Botón «Consulta Médica» del modal de servicio (no el ConsultaMedica de la tarjeta). */
+function findServiceButton(card: HTMLElement): HTMLElement | null {
+  return Array.from(document.querySelectorAll<HTMLElement>("input[type=button], input[type=submit], button, a"))
+    .find((element) => visible(element) && !card.contains(element) && !element.closest("[id^=hekate-]") && normalizeSom(controlText(element) || element.textContent) === "CONSULTA MEDICA") ?? null;
+}
+
+async function waitForElement(find: () => HTMLElement | null, timeoutMs: number, isUnloading: () => boolean): Promise<HTMLElement | null> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (isUnloading()) return null;
+    const element = find();
+    if (element) return element;
+    await sleep(200);
+  }
+  return null;
 }
 
 function notFoundShown(): boolean {
