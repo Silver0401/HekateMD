@@ -22,8 +22,13 @@ export interface ReplayState {
   flow?: ReplayFlow;
 }
 
+/** sent = capturado y esperando la respuesta de SOM (puede haber postback). */
+export type MonederoStatus = "sent" | "ok" | "rejected" | "missing";
+
 export interface ReplayFlow {
   stage: FlowStage;
+  /** Monedero del Ahorro en Identificación: solo el estado, nunca el número. */
+  monedero?: MonederoStatus;
   forced?: boolean;
   /** El primer paso espera sin límite práctico (el usuario resuelve algo antes en el portal). */
   waitFirst?: boolean;

@@ -488,6 +488,10 @@ async function somEstado(id: string, estado: string): Promise<void> {
   await fetch(`${SOM}/tester/estado`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ id, estado }) });
 }
 
+async function somMonedero(respuesta: "valido" | "rechazado", modo: "cliente" | "postback" = "cliente"): Promise<void> {
+  await fetch(`${SOM}/tester/monedero?json=1`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ respuesta, modo }) });
+}
+
 async function runSomFlow(som: Page, clinic: Page): Promise<void> {
   await som.goto(`${SOM}${SOM_PAGES}/Inicio.aspx`);
   await clinic.bringToFront();
@@ -519,13 +523,15 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
     await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
 
     // 1) No existe en SOM → alta completa con la fecha REAL (calendario año → mes → día).
+    //    Cronos manda monedero, SOM lo rechaza → «Salir» del modal y sigue con «Permitir sin Monedero» (SMS).
+    await somMonedero("rechazado");
     await runSomFlow(som, clinic);
     await expect.poll(async () => (await somState()).pacientes.find((item: any) => item.nombre === "ADA")?.consultas ?? 0, { timeout: 90_000 }).toBe(1);
     let state = await somState();
     const ada = state.pacientes.find((item: any) => item.nombre === "ADA");
     expect(ada).toMatchObject({ apPaterno: "PRUEBA", apMaterno: "LOCAL", fechaNac: "1990-01-01", origen: "alta" });
     const alta = state.visitas[ada.id][0].secciones;
-    expect(alta.identificacion).toMatchObject({ ddlSexo: "M", txtCorreo: "sincorreo@sincorreo", txtTelefono: "5550001122", hdnSinMonedero: "1", chkDirecto: "on" });
+    expect(alta.identificacion).toMatchObject({ ddlSexo: "M", txtCorreo: "sincorreo@sincorreo", txtTelefono: "5550001122", txtMonedero: "", hdnMonederoValido: "", hdnSinMonedero: "1", chkDirecto: "on" });
     expect(alta.consulta).toMatchObject({ ddlTipoConsulta: "2", txtPEEA: "Evolución ficticia para prueba local." });
     // La pestaña del aviso de privacidad se cerró sola.
     expect(context.pages().some((page) => page.url().includes("AvisoPrivacidad"))).toBe(false);
@@ -548,17 +554,24 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
     expect(state.visitas[ada.id][2]).toMatchObject({ desde: "consulta", secciones: { consulta: { ddlTipoConsulta: "2" } } });
 
     // 3) SOM le exige monedero → alta nueva; HEKATE pregunta la fecha (propone la real) y usa la que escribe el usuario.
+    //    Esta vez SOM acepta el monedero de Cronos (validando con postback) → se salta «Permitir sin Monedero» y el SMS.
     await somEstado(ada.id, "forzado");
+    await somMonedero("valido", "postback");
     let asked = "";
     som.once("dialog", (dialog) => { asked = dialog.defaultValue(); void dialog.accept("15/01/1990"); });
     await runSomFlow(som, clinic);
     await expect.poll(async () => (await somState()).pacientes.filter((item: any) => item.nombre === "ADA" && item.consultas === 1 && item.id !== ada.id).length, { timeout: 90_000 }).toBe(1);
     expect(asked).toBe("01/01/1990");
     state = await somState();
-    expect(state.pacientes.find((item: any) => item.nombre === "ADA" && item.id !== ada.id).fechaNac).toBe("1990-01-15");
+    const forzada = state.pacientes.find((item: any) => item.nombre === "ADA" && item.id !== ada.id);
+    expect(forzada.fechaNac).toBe("1990-01-15");
+    expect(forzada.estado).toBe("monedero");
+    expect(state.visitas[forzada.id][0].secciones.identificacion).toMatchObject({ txtMonedero: "4000123456789", hdnMonederoValido: "1", hdnSinMonedero: "" });
+    // Nunca pulsó el «Salir» del encabezado (cerrar sesión), solo el del modal.
+    expect(state.sesionCerrada).toBe(false);
 
     const storage = await worker.evaluate(async () => JSON.stringify({ local: await chrome.storage.local.get(), session: await chrome.storage.session.get() }));
-    for (const phi of ["Ada Prueba Local", "Evolución ficticia", "5550001122"]) expect(storage).not.toContain(phi);
+    for (const phi of ["Ada Prueba Local", "Evolución ficticia", "5550001122", "4000123456789"]) expect(storage).not.toContain(phi);
     await som.close();
     await clinic.close();
   } finally {

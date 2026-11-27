@@ -6,9 +6,10 @@ import type { Recipe, RecipeStep } from "../recipes/types";
 import { isSaveControl, isSubmitControl } from "../connectors/save-controls";
 import { matchOption } from "../recipes/options";
 import { randomId } from "../shared/random-id";
-import type { ReplayFlow, ReplayState, ReviewState, SegmentResult } from "../shared/session";
+import type { MonederoStatus, ReplayFlow, ReplayState, ReviewState, SegmentResult } from "../shared/session";
 import { fillDatePicker } from "./datepicker";
-import { branchAfterSearch } from "./som-branch";
+import { branchAfterSearch, resolveMonedero } from "./som-branch";
+import { isSinMonederoStep, sinMonederoEnd } from "../recipes/som-flow";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -63,6 +64,25 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
     if (!conditionMatches(step.condition, payload)) {
       await progress({ next: index + 1 });
       continue;
+    }
+    // Identificación de SOM: con monedero en Cronos se captura antes de «Permitir sin Monedero».
+    // Válido → se salta el tramo del SMS; rechazado o sin campo → sigue el recorrido grabado.
+    const cardId = String(payload.monedero ?? "").trim();
+    if (flow && isSinMonederoStep(step) && (flow.monedero === "ok" || (cardId && flow.monedero !== "rejected" && flow.monedero !== "missing"))) {
+      let status: MonederoStatus | undefined = flow.monedero;
+      if (status !== "ok") {
+        removeBanner();
+        const outcome = await resolveMonedero(cardId, status === "sent", recipe.id, index, flow, () => unloading).catch(() => "rejected" as const);
+        if (outcome === "navigating") return { ok: true, status: "navigating", fieldsFilled: filledHere };
+        status = outcome;
+        flow = { ...flow, monedero: outcome };
+      }
+      if (status === "ok") {
+        const end = sinMonederoEnd(recipe.steps, index);
+        await progress({ next: end + 1 });
+        index = end;
+        continue;
+      }
     }
     let completed = false;
     while (!completed) {

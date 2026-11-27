@@ -23,6 +23,14 @@ const BASE = "/SOM_Plus/Paginas";
 const CONSULTA = SECTIONS.findIndex((section) => section.id === "consulta");
 
 let pacientes = [];
+// Respuesta del Monedero del Ahorro al capturarlo en Identificación (panel /tester).
+let respuestaMonedero = "valido";
+// cliente = el modal sale sin recargar; postback = SOM recarga la página (AutoPostBack) y la pinta con el modal abierto.
+let modoMonedero = process.env.MONEDERO_POSTBACK === "1" ? "postback" : "cliente";
+// Si HEKATE pulsara el «Salir» del encabezado (cerrar sesión), queda registrado aquí.
+let sesionCerrada = false;
+const monederoValido = (valor) => respuestaMonedero === "valido" && /^[0-9]{8,16}$/.test(String(valor ?? "").trim());
+const MSG_MONEDERO = { ok: "Monedero válido", no: "El Monedero del Ahorro no corresponde a los datos del paciente." };
 let siguienteId = 1;
 /** progreso[pac] = índice de sección de la visita abierta; visitas[pac] = historial de lo recibido */
 const progreso = {};
@@ -155,15 +163,19 @@ app.post(`${BASE}/HistoriaClinica.aspx`, lento, (req, res) => {
   for (const [key, value] of Object.entries(req.body)) {
     if (key.startsWith(P)) fields[key.slice(P.length)] = value;
   }
+  if (req.body.__EVENTTARGET === `${P}txtMonedero`) {
+    // AutoPostBack del monedero: misma sección con lo capturado y el modal de respuesta abierto.
+    return res.send(page(section.title, seccion(paciente, section, index, { posted: fields, ok: monederoValido(fields.txtMonedero) })));
+  }
   if (section.kind === "identificacion") {
     const faltan = [];
     for (const field of section.fields.filter((item) => item.required)) if (!String(fields[field.name] ?? "").trim()) faltan.push(field.label);
-    if (fields.hdnSinMonedero !== "1") faltan.push("Monedero del Ahorro (o «Permitir sin Monedero»)");
+    if (fields.hdnSinMonedero !== "1" && fields.hdnMonederoValido !== "1") faltan.push("Monedero del Ahorro (o «Permitir sin Monedero»)");
     if (!fields.chkDirecto && !fields.chkIndirecto) faltan.push("Interrogatorio (directo o indirecto)");
     if (faltan.length) {
       return res.status(400).send(page("Error", `<p class="error" id="MainContent_lblError">Faltan datos obligatorios: ${faltan.map(escape).join(", ")}.</p><p><a href="${req.originalUrl}">Volver</a></p>`));
     }
-    paciente.estado = "permitir";
+    paciente.estado = fields.hdnMonederoValido === "1" ? "monedero" : "permitir";
   }
   const visita = visitas[paciente.id].at(-1);
   visita.secciones[section.id] = fields;
@@ -197,10 +209,22 @@ app.post("/tester/borrar", (req, res) => {
   pacientes = pacientes.filter((item) => item.id !== req.body.id);
   res.redirect(303, "/tester");
 });
-app.get("/api/estado", (_req, res) => res.json({ pacientes, progreso, visitas, bitacora }));
+app.get(`${BASE}/Salir.aspx`, (_req, res) => {
+  sesionCerrada = true;
+  res.send(page("Sesión cerrada", "<p>Sesión cerrada.</p>"));
+});
+app.post("/tester/monedero", (req, res) => {
+  if (["valido", "rechazado"].includes(req.body.respuesta)) respuestaMonedero = req.body.respuesta;
+  if (["cliente", "postback"].includes(req.body.modo)) modoMonedero = req.body.modo;
+  if (req.is("application/json") || req.query.json) return res.json({ ok: true, respuestaMonedero, modoMonedero });
+  res.redirect(303, "/tester");
+});
+app.get("/api/estado", (_req, res) => res.json({ pacientes, progreso, visitas, bitacora, respuestaMonedero, modoMonedero, sesionCerrada }));
 app.post("/api/pacientes", (req, res) => res.json(crearPaciente({ ...req.body, origen: "api" })));
 app.post("/api/reiniciar", (req, res) => {
   sembrar();
+  respuestaMonedero = "valido";
+  sesionCerrada = false;
   if (req.is("application/json") || req.query.json) return res.json({ ok: true });
   res.redirect(303, "/tester");
 });
@@ -345,12 +369,12 @@ function tarjeta(paciente, index) {
 
 /* ---------- Render: historia clínica ---------- */
 
-function seccion(paciente, section, index) {
+function seccion(paciente, section, index, postback) {
   let body = "";
   if (section.kind === "identificacion") {
     const fijos = section.fixed.map((field) => `<tr><td class="lbl">${field.label}:</td><td><input type="text" readonly class="solo-lectura" name="${P}${field.name}" id="${ID}${field.name}" value="${escape(field.key === "fechaNac" ? fechaMx(paciente.fechaNac) : paciente[field.key])}" size="40"></td></tr>`).join("");
     body = `<table>${fijos}${section.fields.map(fieldRow).join("")}
-        <tr><td class="lbl">Monedero del Ahorro:</td><td><span id="MainContent_lblMonedero">Sin monedero</span> · <a href="javascript:hkShow('mdlSms')" id="MainContent_lnkPermitirSinMonedero">Permitir sin Monedero</a><input type="hidden" name="${P}hdnSinMonedero" id="${ID}hdnSinMonedero" value=""></td></tr>
+        <tr><td class="lbl">Monedero del Ahorro:</td><td><input type="text" name="${P}txtMonedero" id="${ID}txtMonedero" size="16" onchange="hkMonedero(this)"> <span id="MainContent_lblMonedero">Sin monedero</span> · <a href="javascript:hkShow('mdlSms')" id="MainContent_lnkPermitirSinMonedero">Permitir sin Monedero</a><input type="hidden" name="${P}hdnSinMonedero" id="${ID}hdnSinMonedero" value=""><input type="hidden" name="${P}hdnMonederoValido" id="${ID}hdnMonederoValido" value=""></td></tr>
       </table>
       <div class="relleno">Domicilio, contacto de emergencia y demás datos opcionales…</div>
       <h3>Interrogatorio</h3>
@@ -371,7 +395,15 @@ function seccion(paciente, section, index) {
         <p><input type="submit" name="${P}btnGuardar" id="${ID}btnGuardar" value="Guardar" onclick="return hkGuardar(event)"></p>
       </fieldset>
     </form>
-    ${modals(section)}`;
+    ${modals(section)}
+    ${postback ? `<script>window.addEventListener('DOMContentLoaded', function(){
+      var v = ${JSON.stringify(postback.posted).replace(/</g, "\\u003c")};
+      Object.keys(v).forEach(function(k){ var el = document.getElementsByName('${P}' + k)[0]; if (!el) return; if (el.type === 'checkbox') el.checked = true; else el.value = v[k]; });
+      document.getElementById('MainContent_lblRespuestaMonedero').textContent = ${JSON.stringify(postback.ok ? MSG_MONEDERO.ok : MSG_MONEDERO.no)};
+      document.getElementById('${ID}hdnMonederoValido').value = '${postback.ok ? "1" : ""}';
+      ${postback.ok ? "document.getElementById('MainContent_lblMonedero').textContent = 'Monedero registrado';" : ""}
+      hkShow('mdlMonedero');
+    });</script>` : ""}`;
 }
 
 function fieldRow(field) {
@@ -395,6 +427,8 @@ function notesRow(label) {
 
 function modals(section) {
   return `
+  <div class="overlay" id="mdlMonedero" hidden><div class="modal"><h3>Monedero del Ahorro</h3><p id="MainContent_lblRespuestaMonedero"></p>
+    <p><input type="button" id="MainContent_btnSalirMonedero" value="Salir" onclick="hkCerrar('mdlMonedero')"></p></div></div>
   <div class="overlay" id="mdlSms" hidden><div class="modal"><h3>Permitir sin Monedero</h3><p>Se enviará un mensaje de confirmación al paciente.</p>
     <table><tr><td class="lbl">Teléfono celular:</td><td><input type="text" id="MainContent_txtCelular"></td></tr>
     <tr><td class="lbl">Confirmar teléfono:</td><td><input type="text" id="MainContent_txtConfirmaCelular"></td></tr></table>
@@ -408,6 +442,18 @@ function modals(section) {
     function hkNoDatos(box){ document.querySelectorAll('.hk-check').forEach(function(c){ c.disabled = box.checked; if (box.checked) c.checked = false; }); }
     function hkGuardar(e){ e.preventDefault(); if (HK.confirm) hkShow('mdlConfirmar'); else hkCargar(); return false; }
     function hkCargar(){ hkCerrar('mdlConfirmar'); hkShow('mdlCargando'); setTimeout(function(){ document.getElementById('aspnetForm').submit(); }, 30); }
+    // Como SOM: al capturar el monedero sale un modal «válido» u otro mensaje; se cierra con «Salir».
+    function hkMonedero(input){
+      var valor = input.value.trim(); if (!valor) return;
+      if ('${modoMonedero}' === 'postback') { var f = document.getElementById('aspnetForm'); f.__EVENTTARGET.value = '${P}txtMonedero'; f.submit(); return; }
+      setTimeout(function(){
+        var ok = '${respuestaMonedero}' === 'valido' && /^[0-9]{8,16}$/.test(valor);
+        document.getElementById('MainContent_lblRespuestaMonedero').textContent = ok ? ${JSON.stringify(MSG_MONEDERO.ok)} : ${JSON.stringify(MSG_MONEDERO.no)};
+        document.getElementById('${ID}hdnMonederoValido').value = ok ? '1' : '';
+        if (ok) document.getElementById('MainContent_lblMonedero').textContent = 'Monedero registrado';
+        hkShow('mdlMonedero');
+      }, 800);
+    }
     function hkSms(){
       var a = document.getElementById('MainContent_txtCelular').value.trim(), b = document.getElementById('MainContent_txtConfirmaCelular').value.trim();
       var err = document.getElementById('smsError');
@@ -442,6 +488,11 @@ function panel() {
     <p>Pacientes que «existen» en SOM. Agrega aquí a tu paciente de prueba de Cronos con el mismo nombre y fecha para probar cada rama.</p>
     <ul><li><b>monedero</b>: tarjeta sin avisos → ConsultaMedica directo.</li><li><b>permitir</b>: «Es necesario registrar…» + «Permitir sin MDA».</li><li><b>forzado</b>: solo «Es necesario registrar…».</li><li>Paciente que no esté en esta lista = paciente nuevo.</li></ul>
     <table class="grid"><tr><th>#</th><th>Paciente</th><th>Nacimiento</th><th>Origen</th><th>Consultas</th><th>Estado</th><th></th></tr>${filas}</table>
+    <h3>Monedero del Ahorro</h3>
+    <form method="post" action="/tester/monedero" class="inline">Al capturar un monedero en Identificación, SOM responde:
+      <select name="respuesta" onchange="this.form.submit()">${["valido", "rechazado"].map((r) => `<option value="${r}" ${r === respuestaMonedero ? "selected" : ""}>${r === "valido" ? "Monedero válido" : "Rechazado (no corresponde al paciente)"}</option>`).join("")}</select></form>
+    <form method="post" action="/tester/monedero" class="inline"> · Validación:
+      <select name="modo" onchange="this.form.submit()">${["cliente", "postback"].map((m) => `<option value="${m}" ${m === modoMonedero ? "selected" : ""}>${m === "cliente" ? "modal sin recargar" : "postback (recarga la página)"}</option>`).join("")}</select></form>
     <h3>Agregar paciente</h3>
     <form method="post" action="/tester/paciente"><input name="nombre" placeholder="Nombre(s)" required> <input name="apPaterno" placeholder="Apellido paterno" required> <input name="apMaterno" placeholder="Apellido materno"> <input name="fechaNac" type="date" required>
       <select name="estado"><option>monedero</option><option>permitir</option><option>forzado</option></select> <button>Agregar</button></form>
@@ -478,7 +529,7 @@ function page(title, body) {
       <div class="dropdown-content" id="mnuOrientacion"><a href="${BASE}/BuscarPaciente.aspx" id="lnkPaciente">PACIENTE</a><a href="#">AGENDA</a><a href="#">REPORTES</a></div></div>
     <div class="dropdown"><input type="button" class="dropbtn" value="FARMACIA" onclick="hkMenu('mnuFarmacia', event)">
       <div class="dropdown-content" id="mnuFarmacia"><a href="#">RECETAS</a><a href="#">INVENTARIO</a></div></div>
-    <a class="tester" href="/tester">Panel del tester</a></div>
+    <a class="tester" href="/tester">Panel del tester</a> <a class="tester" style="margin-left:12px" href="${BASE}/Salir.aspx" id="lnkSalir">Salir</a></div>
   <main><h1 style="font-size:17px">${title}</h1>${body}</main>
   <script>
     function hkShow(id){ document.getElementById(id).hidden = false; }

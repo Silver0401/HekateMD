@@ -1,11 +1,12 @@
+import { dispatchEvents, setNativeValue } from "../connectors/learned-fill";
 import { controlText } from "../connectors/save-controls";
 import { resolveTarget } from "../connectors/selectors";
 import {
-  MDA_PATTERN, NOT_FOUND_PATTERN, PERMIT_PATTERN, classifyCard, decideSearch, getSomFlow, nameTokens, normalizeSom, textHasName,
+  MDA_PATTERN, NOT_FOUND_PATTERN, PERMIT_PATTERN, classifyCard, decideSearch, getSomFlow, monederoResult, nameTokens, normalizeSom, textHasName,
   type CardInfo, type CardKind
 } from "../recipes/som-flow";
 import type { Recipe } from "../recipes/types";
-import type { ReplayFlow, ReplayState, SegmentResult } from "../shared/session";
+import type { MonederoStatus, ReplayFlow, ReplayState, SegmentResult } from "../shared/session";
 import { click, panelStyles, runSegment } from "./replay";
 
 interface FoundCard { element: HTMLElement; info: CardInfo; consulta: HTMLElement | null }
@@ -236,6 +237,124 @@ function toast(message: string, ms = 4_000): void {
   shadow.querySelector("p")!.textContent = message;
   document.documentElement.append(host);
   setTimeout(() => host.remove(), ms);
+}
+
+/* ---------- Monedero del Ahorro (Identificación) ---------- */
+
+/**
+ * Captura el monedero de Cronos en el campo «Monedero del Ahorro», espera el modal
+ * de SOM («… válido» u otro mensaje), lo cierra con su «Salir» y devuelve la rama.
+ * El estado (nunca el número) se guarda en la sesión por si SOM valida con postback.
+ */
+export async function resolveMonedero(
+  cardId: string,
+  alreadySent: boolean,
+  recipeId: string,
+  index: number,
+  flow: ReplayFlow,
+  isUnloading: () => boolean
+): Promise<MonederoStatus | "navigating"> {
+  const persist = (monedero: MonederoStatus) =>
+    chrome.runtime.sendMessage({ type: "replay:switch", recipeId, next: index, flow: { ...flow, monedero } }).catch(() => undefined);
+  let before: Set<Element> | undefined;
+  if (!alreadySent) {
+    const input = await waitForElement(() => findMonederoInput(), 10_000, isUnloading) as HTMLInputElement | null;
+    if (isUnloading()) return "navigating";
+    if (!input) {
+      await persist("missing");
+      toast("No encontré el campo «Monedero del Ahorro»: sigo con «Permitir sin Monedero».", 6_000);
+      return "missing";
+    }
+    before = new Set(salirButtons());
+    await persist("sent");
+    input.scrollIntoView({ block: "center" });
+    input.focus();
+    setNativeValue(input, cardId);
+    dispatchEvents(input);
+    input.blur();
+    const validate = validateButtonFor(input);
+    if (validate) click(validate);
+  }
+  const modal = await readMonederoModal(before, alreadySent ? 8_000 : 20_000, isUnloading);
+  if (modal === "navigating") return "navigating";
+  if (modal) {
+    click(modal.salir);
+    await sleep(700);
+    if (isUnloading()) {
+      await persist(modal.result);
+      return "navigating";
+    }
+  }
+  const result = modal?.result ?? "rejected";
+  if (result === "rejected") {
+    // Un monedero rechazado no debe viajar con Identificación: se borra sin disparar otra validación.
+    const field = findMonederoInput();
+    if (field) setNativeValue(field, "");
+  }
+  await persist(result);
+  toast(result === "ok"
+    ? "Monedero del Ahorro válido: HEKATE se salta «Permitir sin Monedero»."
+    : `SOM no aceptó el monedero${modal ? ` («${modal.message}»)` : " (sin respuesta)"}. Sigo con «Permitir sin Monedero». Revisa el monedero en Cronos.`, 7_000);
+  return result;
+}
+
+/** Campo de texto «Monedero del Ahorro» (por id/name o por su etiqueta). */
+export function findMonederoInput(doc: Document = document): HTMLInputElement | null {
+  const inputs = Array.from(doc.querySelectorAll<HTMLInputElement>("input"))
+    .filter((input) => ["text", "search", "tel", "number", ""].includes(input.type) && !input.readOnly && !input.disabled && visible(input) && !input.closest("[id^=hekate-]"));
+  return inputs.find((input) => /monedero|mda/i.test(`${input.id} ${input.name}`))
+    ?? inputs.find((input) => /MONEDERO/.test(normalizeSom(labelFor(input))))
+    ?? null;
+}
+
+function labelFor(input: HTMLInputElement): string {
+  const labels = Array.from(input.labels ?? []).map((label) => label.textContent ?? "").join(" ");
+  const cell = input.closest("td")?.previousElementSibling?.textContent ?? "";
+  return `${labels} ${cell} ${input.placeholder} ${input.title}`;
+}
+
+/** Botón junto al campo que valida el monedero (si SOM lo tiene; si no, valida al salir del campo). */
+function validateButtonFor(input: HTMLInputElement): HTMLElement | null {
+  const container = input.closest("td") ?? input.parentElement;
+  if (!container) return null;
+  return Array.from(container.querySelectorAll<HTMLElement>("input[type=button], input[type=image], input[type=submit], button"))
+    .find((element) => element !== input && visible(element) && /VALID|VERIFIC|CONSULT|BUSCAR/.test(normalizeSom(`${controlText(element)} ${element.id}`))) ?? null;
+}
+
+/** Contenedor tipo modal (role=dialog, clase modal/popup, o posición fija/absoluta) cuyo texto habla del monedero. */
+function monederoDialog(element: HTMLElement): HTMLElement | null {
+  for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+    const position = getComputedStyle(box).position;
+    const dialogLike = box.getAttribute("role") === "dialog" || box.getAttribute("aria-modal") === "true" ||
+      /modal|popup|dialog|overlay|ventana|mdl/i.test(`${box.id} ${box.className}`) || position === "fixed" || position === "absolute";
+    if (!dialogLike) continue;
+    return /MONEDERO|MDA|VALID/.test(normalizeSom(box.textContent)) ? box : null;
+  }
+  return null;
+}
+
+function salirButtons(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>("input[type=button], input[type=submit], input[type=image], button, a"))
+    .filter((element) => visible(element) && !element.closest("[id^=hekate-]") && normalizeSom(controlText(element) || element.textContent).toUpperCase() === "SALIR");
+}
+
+async function readMonederoModal(before: Set<Element> | undefined, timeoutMs: number, isUnloading: () => boolean): Promise<{ salir: HTMLElement; result: "ok" | "rejected"; message: string } | null | "navigating"> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (isUnloading()) return "navigating";
+    // Solo un «Salir» dentro de un modal que hable del monedero: nunca el «Salir» (cerrar sesión) del encabezado.
+    const salir = salirButtons().find((element) => !before?.has(element) && monederoDialog(element));
+    if (salir) {
+      await sleep(300); // que el modal termine de pintar el mensaje
+      const box = monederoDialog(salir);
+      if (box) {
+        const message = (box.innerText || box.textContent || "").replace(/\bSalir\b/gi, "").replace(/\s+/g, " ").trim().slice(0, 160);
+        return { salir, result: monederoResult(message), message };
+      }
+    }
+    await sleep(250);
+  }
+  return null;
 }
 
 async function stop(message: string): Promise<SegmentResult> {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decideSearch, textDateMatches, textHasName } from "./som-flow";
+import { decideSearch, isSinMonederoStep, monederoResult, sinMonederoEnd, textDateMatches, textHasName } from "./som-flow";
 import { toIsoDate } from "./recipe";
 
 const juan = { nombre: "Juan", apellidoPaterno: "Pérez", apellidoMaterno: "López", fechaNacimiento: "1985-03-12" };
@@ -38,4 +38,31 @@ test("fechas: ISO, con hora y dd/mm/aaaa; rechaza fechas imposibles", () => {
   assert.equal(toIsoDate("1985-03-12T00:00:00.000Z"), "1985-03-12");
   assert.equal(toIsoDate("12/03/1985"), "1985-03-12");
   assert.equal(toIsoDate("31/02/1985"), null);
+});
+
+test("monedero: el modal de SOM decide la rama", () => {
+  assert.equal(monederoResult("Monedero válido"), "ok");
+  assert.equal(monederoResult("MDA VALIDO  Salir"), "ok");
+  assert.equal(monederoResult("Monedero no válido"), "rejected");
+  assert.equal(monederoResult("El monedero no corresponde a los datos del paciente"), "rejected");
+  assert.equal(monederoResult("Monedero inválido"), "rejected");
+  assert.equal(monederoResult("Ocurrió un error al consultar"), "rejected");
+  assert.equal(monederoResult(""), "rejected");
+});
+
+test("monedero válido: salta del enlace «Permitir sin Monedero» hasta «Salir» del SMS", () => {
+  const steps = [
+    { action: "set", label: "Teléfono" },
+    { action: "click", label: "Permitir sin Monedero" },
+    { action: "set", label: "Teléfono celular" },
+    { action: "set", label: "Confirmar teléfono" },
+    { action: "checkpoint", label: "Enviar" },
+    { action: "click", label: "Salir" },
+    { action: "set", label: "Directo" },
+    { action: "checkpoint", label: "Guardar" }
+  ];
+  assert.equal(isSinMonederoStep(steps[1]!), true);
+  assert.equal(isSinMonederoStep(steps[0]!), false);
+  assert.equal(sinMonederoEnd(steps, 1), 5);
+  assert.equal(sinMonederoEnd([{ action: "click", label: "Permitir sin Monedero" }, { action: "checkpoint", label: "Guardar" }], 0), 0);
 });

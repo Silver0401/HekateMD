@@ -41,6 +41,13 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
   const setCount = (value: number) => { count.textContent = `${value} paso${value === 1 ? "" : "s"}`; };
   setCount(initialCount);
   window.__hekateRecorder = { setCount };
+  // El último paso de la página anterior (p. ej. su Guardar) puede llegar al fondo después de abrir esta:
+  // se vuelve a leer el total unos instantes después para que el contador no se quede atrás.
+  for (const delay of [400, 1_200, 3_000]) {
+    setTimeout(() => void chrome.runtime.sendMessage({ type: "rec:get" }).then((response: { steps?: unknown[] } | undefined) => {
+      if (host.isConnected && Array.isArray(response?.steps)) setCount(response.steps.length);
+    }).catch(() => undefined), delay);
+  }
 
   /** Campos donde el usuario tecleó de verdad (no calendario). */
   const typed = new WeakSet<Element>();

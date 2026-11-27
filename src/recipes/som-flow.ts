@@ -116,3 +116,38 @@ export async function setSomFlow(config: SomFlowConfig | null): Promise<void> {
   if (config === null) await chrome.storage.local.remove(SOM_FLOW_KEY);
   else await chrome.storage.local.set({ [SOM_FLOW_KEY]: config });
 }
+
+/* ---------- Monedero del Ahorro en Identificación ---------- */
+
+const MONEDERO_REJECTED = /\b(no|sin)\b.{0,30}\bvalid|invalid|no coincide|no corresponde|no existe|no encontr|rechaz|incorrect|error|no se pudo|ya (esta|se encuentra) (asignad|registrad|ligad)/;
+
+/** Respuesta del modal de SOM al capturar el monedero: «válido» → ok; cualquier otra cosa → rechazado. */
+export function monederoResult(text: string): "ok" | "rejected" {
+  const value = normalizeSom(text).toLowerCase();
+  if (MONEDERO_REJECTED.test(value)) return "rejected";
+  return /\bvalid[oa]\b/.test(value) ? "ok" : "rejected";
+}
+
+interface StepLike {
+  action: string;
+  label: string;
+}
+
+/** Clic grabado en «Permitir sin Monedero» (abre el modal del SMS). */
+export function isSinMonederoStep(step: StepLike): boolean {
+  return step.action !== "set" && /permitir sin monedero/.test(normalizeSom(step.label).toLowerCase());
+}
+
+/**
+ * Último paso del tramo «Permitir sin Monedero» → teléfono ×2 → Enviar → Salir.
+ * Con monedero válido HEKATE salta ese tramo completo. Si no encuentra «Salir»
+ * en los pasos siguientes, solo salta el clic en el enlace.
+ */
+export function sinMonederoEnd(steps: StepLike[], start: number): number {
+  for (let index = start + 1; index < steps.length && index <= start + 8; index += 1) {
+    const step = steps[index]!;
+    if (step.action !== "set" && normalizeSom(step.label).toLowerCase() === "salir") return index;
+    if (/guardar/.test(normalizeSom(step.label).toLowerCase())) break;
+  }
+  return start;
+}

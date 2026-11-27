@@ -69,3 +69,13 @@ test("motivo de consulta siempre va como «malestar» (Cronos no lo tiene)", () 
   const otro = withPortalDefaults({ ...base, label: "Padecimiento actual", selectors: [{ strategy: "id", value: "#txtPadecimiento" }], source: { type: "skip" } });
   assert.deepEqual(otro.source, { type: "skip" });
 });
+
+test("monedero: el campo del número lo maneja el Flujo SOM; los teléfonos del SMS no se tocan", () => {
+  const page = { origin: "http://10.0.1.140", path: "/x" };
+  const monedero = withPortalDefaults({ id: "a", action: "set", label: "Monedero del Ahorro", selectors: [{ strategy: "id", value: "#MainContent_txtMonedero" }], page, source: { type: "patient", key: "monedero" } });
+  assert.deepEqual(monedero.source, { type: "skip" });
+  const celular = withPortalDefaults({ id: "b", action: "set", label: "Teléfono celular", selectors: [{ strategy: "id", value: "#pnlSinMonedero_txtCelular" }], page, source: { type: "patient", key: "telefono" } });
+  assert.deepEqual(celular.source, { type: "patient", key: "telefono" });
+  const confirma = withPortalDefaults({ id: "c", action: "set", label: "Confirmar celular (Monedero)", selectors: [{ strategy: "id", value: "#txtConfirma" }], page, source: { type: "patient", key: "telefono" } });
+  assert.deepEqual(confirma.source, { type: "patient", key: "telefono" });
+});

@@ -18,7 +18,8 @@ const mockPatient = {
   birthDate: "1990-01-01",
   sex: "Femenino",
   curp: "MOCK900101MNLCCC01",
-  phone: "5550001122"
+  phone: "5550001122",
+  hospitalIds: { cardId: "4000123456789", bedNum: "", fileId: "" }
 };
 
 const relayResponses = new Map();

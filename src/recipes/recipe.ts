@@ -108,6 +108,10 @@ export const MOTIVO_CONSULTA = "malestar";
 export function withPortalDefaults(step: RecipeStep): RecipeStep {
   if (step.action !== "set" || step.widget) return step;
   const signals = [step.label, ...step.selectors.map((selector) => selector.value)].join(" ");
-  if (!/motivo/i.test(signals.normalize("NFD").replace(/\p{Diacritic}/gu, ""))) return step;
+  const plain = signals.normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  // El monedero lo captura el Flujo SOM (con su modal de validación), no el recorrido grabado.
+  // Solo el campo del número: los teléfonos del modal «Permitir sin Monedero» (SMS) se siguen llenando.
+  if (/monedero|\bmda\b/i.test(step.label) && !/tel|cel|confirm|sin\s*monedero/i.test(plain)) return { ...step, source: { type: "skip" } };
+  if (!/motivo/i.test(plain)) return step;
   return { ...step, source: { type: "fixed", value: MOTIVO_CONSULTA } };
 }

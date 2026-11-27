@@ -23,6 +23,8 @@ export interface HekatePatientSummary {
   estadoCivil?: string;
   ocupacion?: string;
   escolaridad?: string;
+  /** cardId = Monedero del Ahorro (SOM_Plus). */
+  hospitalIds?: { cardId?: string; bedNum?: string; fileId?: string };
 }
 
 export interface HekatePatientDetail {

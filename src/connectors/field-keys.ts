@@ -12,6 +12,7 @@ export const LEARNABLE_FIELDS = [
   { key: "ocupacion", label: "Ocupación" },
   { key: "escolaridad", label: "Escolaridad" },
   { key: "telefono", label: "Teléfono" },
+  { key: "monedero", label: "Monedero del Ahorro" },
   { key: "correo", label: "Correo electrónico" },
   { key: "diagnostico", label: "Diagnóstico" },
   { key: "cie", label: "CIE-10 (códigos)" },

@@ -165,6 +165,7 @@ function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
     ocupacion: value.patient.ocupacion ?? "",
     escolaridad: value.patient.escolaridad ?? "",
     telefono: value.patient.phone ?? "",
+    monedero: value.patient.hospitalIds?.cardId?.trim() ?? "",
     edad: ageFrom(value.patient.birthDate),
     diagnostico: value.latestNote?.diagnoses.map((item) => item.name).join(", ") ?? "",
     cie: value.latestNote?.diagnoses.map((item) => item.cie).filter(Boolean).join(", ") ?? "",
