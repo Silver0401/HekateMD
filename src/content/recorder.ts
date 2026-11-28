@@ -2,6 +2,7 @@ import { randomId } from "../shared/random-id";
 import { PAYLOAD_FIELDS, type LearnableFieldKey } from "../connectors/field-keys";
 import { isSaveControl, isSubmitControl, controlText } from "../connectors/save-controls";
 import { selectorsForFrame, selectorsForTarget, visibleText } from "../connectors/selectors";
+import { toIsoDate } from "../recipes/recipe";
 import { saveRecipe } from "../recipes/store";
 import { RECIPE_VERSION, type DraftRecipeStep, type RecipeStep, type TransformSpec, type ValueSource } from "../recipes/types";
 
@@ -73,6 +74,14 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     const ids = watch?.input === input ? watch.clickIds : [];
     stopWatch();
     const recordedValue = input.value;
+    if (!toIsoDate(recordedValue)) {
+      // No es fecha (p. ej. correo elegido del autocompletado del navegador): campo normal.
+      const { widget: _widget, ...previous } = fields.get(input) ?? stepFor(input, "set");
+      const step: DraftRecipeStep = { ...previous, recordedValue };
+      fields.set(input, step);
+      send(step);
+      return;
+    }
     const format = /^\d{4}-\d{2}-\d{2}$/.test(recordedValue) ? "YYYY-MM-DD" as const : "DD/MM/YYYY" as const;
     const existing = fields.get(input);
     const step: DraftRecipeStep = { ...(existing ?? stepFor(input, "set")), recordedValue, widget: { type: "datepicker", format } };

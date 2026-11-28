@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyTransforms, conditionMatches, isRecipe, MOTIVO_CONSULTA, withPortalDefaults } from "./recipe";
+import { applyTransforms, conditionMatches, isRecipe, MOTIVO_CONSULTA, widgetApplies, withPortalDefaults } from "./recipe";
 import { RECIPE_VERSION, type Recipe } from "./types";
 
 const recipe: Recipe = {
@@ -78,4 +78,16 @@ test("monedero: el campo del número lo maneja el Flujo SOM; los teléfonos del 
   assert.deepEqual(celular.source, { type: "patient", key: "telefono" });
   const confirma = withPortalDefaults({ id: "c", action: "set", label: "Confirmar celular (Monedero)", selectors: [{ strategy: "id", value: "#txtConfirma" }], page, source: { type: "patient", key: "telefono" } });
   assert.deepEqual(confirma.source, { type: "patient", key: "telefono" });
+});
+
+test("calendario solo si el valor es fecha: un correo marcado por error se llena normal", () => {
+  const page = { origin: "http://10.0.1.140", path: "/x" };
+  const widget = { type: "datepicker" as const, format: "DD/MM/YYYY" as const };
+  const base = { id: "w", action: "set" as const, selectors: [{ strategy: "id" as const, value: "#txtCorreo" }], page, widget };
+  assert.equal(widgetApplies({ ...base, label: "Correo electrónico", source: { type: "fixed", value: "sincorreo@sincorreo" } }), false);
+  assert.equal(widgetApplies({ ...base, label: "Teléfono", source: { type: "patient", key: "telefono" } }), false);
+  assert.equal(widgetApplies({ ...base, label: "Fecha de nacimiento", source: { type: "patient", key: "fechaNacimiento" } }), true);
+  assert.equal(widgetApplies({ ...base, label: "Fecha", source: { type: "fixed", value: "15/01/1990" } }), true);
+  const { widget: _w, ...plain } = base;
+  assert.equal(widgetApplies({ ...plain, label: "Fecha de nacimiento", source: { type: "patient", key: "fechaNacimiento" } }), false);
 });

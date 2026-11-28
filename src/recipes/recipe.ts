@@ -105,13 +105,31 @@ function record(value: unknown): value is Record<string, any> {
 /** SOM_Plus: Cronos no tiene motivo de consulta; el portal lo exige, así que siempre va «malestar». */
 export const MOTIVO_CONSULTA = "malestar";
 
+/**
+ * ¿Se usa el calendario de este paso? Solo si el valor es de verdad una fecha. Un campo marcado
+ * como calendario por error (p. ej. correo elegido del autocompletado del navegador) se llena normal.
+ */
+export function widgetApplies(step: RecipeStep): boolean {
+  if (!step.widget || step.action !== "set") return false;
+  const source = step.source;
+  if (source?.type === "patient") return source.key === "fechaNacimiento";
+  if (source?.type === "fixed") return toIsoDate(source.value) !== null;
+  if (source?.type === "prompt") return /fecha|nac|date|cumple/i.test(step.label);
+  return false;
+}
+
+function withoutWidget(step: RecipeStep): RecipeStep {
+  const { widget: _widget, ...rest } = step;
+  return rest;
+}
+
 export function withPortalDefaults(step: RecipeStep): RecipeStep {
-  if (step.action !== "set" || step.widget) return step;
+  if (step.action !== "set" || widgetApplies(step)) return step;
   const signals = [step.label, ...step.selectors.map((selector) => selector.value)].join(" ");
   const plain = signals.normalize("NFD").replace(/\p{Diacritic}/gu, "");
   // El monedero lo captura el Flujo SOM (con su modal de validación), no el recorrido grabado.
   // Solo el campo del número: los teléfonos del modal «Permitir sin Monedero» (SMS) se siguen llenando.
-  if (/monedero|\bmda\b/i.test(step.label) && !/tel|cel|confirm|sin\s*monedero/i.test(plain)) return { ...step, source: { type: "skip" } };
+  if (/monedero|\bmda\b/i.test(step.label) && !/tel|cel|confirm|sin\s*monedero/i.test(plain)) return { ...withoutWidget(step), source: { type: "skip" } };
   if (!/motivo/i.test(plain)) return step;
-  return { ...step, source: { type: "fixed", value: MOTIVO_CONSULTA } };
+  return { ...withoutWidget(step), source: { type: "fixed", value: MOTIVO_CONSULTA } };
 }

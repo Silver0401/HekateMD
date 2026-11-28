@@ -1,7 +1,7 @@
 import { dispatchEvents, setNativeChecked, setNativeValue, type UndoEntry } from "../connectors/learned-fill";
 import { resolveFrame, resolveTarget } from "../connectors/selectors";
 import type { FieldFillResult } from "../connectors/types";
-import { applyTransforms, conditionMatches, toIsoDate, withPortalDefaults } from "../recipes/recipe";
+import { applyTransforms, conditionMatches, toIsoDate, widgetApplies, withPortalDefaults } from "../recipes/recipe";
 import type { Recipe, RecipeStep } from "../recipes/types";
 import { isSaveControl, isSubmitControl } from "../connectors/save-controls";
 import { matchOption } from "../recipes/options";
@@ -132,7 +132,8 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           continue;
         }
         const forcedDate = step.action === "set" && Boolean(flow?.forced) && step.source?.type === "patient" && step.source.key === "fechaNacimiento";
-        if (step.action === "set" && (step.widget || forcedDate)) {
+        const useWidget = widgetApplies(step);
+        if (step.action === "set" && (useWidget || forcedDate)) {
           const root = await waitForRoot(step, timeout);
           target = await waitForTarget({ ...step, action: "click" }, root, undefined, timeout);
           removeBanner();
@@ -144,8 +145,8 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           if (!iso) throw new Error(forcedDate ? "No se capturó la fecha a registrar." : "La fecha no es válida (usa AAAA-MM-DD o DD/MM/AAAA).");
           await progress({ next: index + 1 });
           undo.push({ field: target as Field, value: (target as Field).value });
-          const how = step.widget ? await fillDatePicker(target as HTMLInputElement, iso, step.widget.format) : undefined;
-          if (!step.widget) setField(target, applyTransforms(iso, step.transforms), undo);
+          const how = useWidget && step.widget ? await fillDatePicker(target as HTMLInputElement, iso, step.widget.format) : undefined;
+          if (!useWidget) setField(target, applyTransforms(iso, step.transforms), undo);
           if (how === "directo") {
             // Sin calendario el portal puede descartar el valor (TextBox de solo lectura): marcarlo para revisión.
             target.style.outline = "4px solid #b83b31";
