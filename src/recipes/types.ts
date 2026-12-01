@@ -3,7 +3,7 @@ import type { SelectorRef } from "../connectors/selectors";
 
 export const RECIPE_VERSION = 1 as const;
 
-/** `checkpoint`: botón que el usuario pulsa a mano (Guardar por sección). HEKATE espera y sigue en la pantalla siguiente. */
+/** `checkpoint`: recetas anteriores a 0.4.1 (Guardar por sección). Desde 0.4.1 HEKATE lo pulsa sola, igual que `click`. */
 export type RecipeAction = "click" | "set" | "checkpoint";
 
 export type ValueSource =

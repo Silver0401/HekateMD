@@ -20,7 +20,7 @@ addEventListener("pagehide", () => { unloading = true; });
 let activeRun: Promise<SegmentResult> | null = null;
 
 /**
- * Ejecuta la receta desde `state.next` hasta una pausa de guardado, el final o
+ * Ejecuta la receta desde `state.next` hasta el final o
  * una recarga del documento. El avance se reporta al background ANTES de cada
  * acción: si el portal recarga (postback), la página nueva retoma en el paso
  * siguiente. Varias llamadas concurrentes comparten la misma ejecución.
@@ -35,7 +35,6 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
   const review = { ...state.review };
   const fields: Record<string, FieldFillResult> = { ...state.fields };
   let filledHere = 0;
-  let failuresInSection = 0; // con fallos, el guardado automático se suspende en esa sección
 
   const progress = (message: { next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string }) =>
     chrome.runtime.sendMessage({ type: "replay:progress", ...message }).catch(() => undefined);
@@ -91,30 +90,14 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           const root = await waitForRoot(step, timeout);
           const target = await waitForTarget(step, root, undefined, timeout);
           await progress({ next: index + 1 });
-          if (!isSaveControl(target)) {
-            // Lupa, Nuevo, Aceptar, Sí… (submit/imagen de WebForms que no guardan): HEKATE los pulsa sin pausa.
-            removeBanner();
-            if (await pressAndSettle(target, followingStep(recipe, index, payload))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
-            completed = true;
-            continue;
+          // Todo checkpoint se pulsa solo, incluidos los Guardar: HEKATE es autónoma (orden de Ismael, 2026-12-01).
+          // Si la página recarga, la reproducción sigue en el paso siguiente; si fue el último, la página nueva cierra con la revisión.
+          removeBanner();
+          if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)))) {
+            return { ok: true, status: "navigating", fieldsFilled: filledHere };
           }
-          const transactionId = await finishUndo();
-          // En «Buscar» el último botón no termina: tras los resultados viene la rama.
-          const isLast = !inSearch && recipe.steps.slice(index + 1).every((next) => !conditionMatches(next.condition, payload));
-          // En el Flujo SOM todo es automático (con 3 s para detener), salvo que algo haya fallado en la sección.
-          const auto = (Boolean(recipe.autoSave) || Boolean(flow)) && failuresInSection === 0;
-          if (isLast) {
-            await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
-            showReview(recipe, review, false, step.label, target);
-            if (auto && await countdown(step.label)) click(target);
-            return { ok: true, status: "done", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
-          }
-          const following = recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
-          showCheckpoint(index, step, target, following, () => void runReplay(recipe, { ...state, ...(flow ? { flow } : {}), next: index + 1, review, fields }, payload));
-          if (auto) {
-            void countdown(step.label).then((go) => { if (go) click(target); });
-          }
-          return { ok: true, status: "checkpoint", fieldsFilled: filledHere, fields: Object.values(fields), transactionId };
+          completed = true;
+          continue;
         }
 
         let value: unknown;
@@ -175,13 +158,10 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           flow = { ...flow, waitFirst: false };
           await chrome.runtime.sendMessage({ type: "replay:switch", recipeId: recipe.id, next: index, flow }).catch(() => undefined);
         }
-        if (step.action === "click" && isSaveControl(target)) {
-          throw new Error("Este botón guarda o envía el formulario: HEKATE no lo pulsa. Márcalo como pausa en el recorrido.");
-        }
         await progress({ next: index + 1 });
         if (step.action === "click") {
           if (isSubmitControl(target)) {
-            if (await pressAndSettle(target, followingStep(recipe, index, payload))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
+            if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
           } else {
             click(target);
             await sleep(1_000);
@@ -197,7 +177,6 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
         removeBanner();
         if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
         await progress({ next: index });
-        failuresInSection += 1;
         const choice = await showFailure(index, step, error instanceof Error ? error.message : "El paso falló.");
         if (choice === "abort") {
           await chrome.runtime.sendMessage({ type: "replay:finish", aborted: true }).catch(() => undefined);
@@ -278,15 +257,20 @@ function followingStep(recipe: Recipe, index: number, payload: Record<string, un
   return recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
 }
 
+/** Guardar con postback lento: si se sigue antes de que recargue, se escribiría en la página vieja. */
+function settleTime(target: HTMLElement, following: RecipeStep | undefined): number {
+  return following && isSaveControl(target) ? 30_000 : 10_000;
+}
+
 /**
  * Pulsa un botón que envía el formulario o abre un modal y espera a que el portal reaccione.
  * true = la página está navegando (la reproducción sigue en la página nueva).
  */
-async function pressAndSettle(target: HTMLElement, following: RecipeStep | undefined): Promise<boolean> {
+async function pressAndSettle(target: HTMLElement, following: RecipeStep | undefined, timeoutMs = 10_000): Promise<boolean> {
   const wasReady = stepReady(following);
   click(target);
   const started = Date.now();
-  while (Date.now() - started < 10_000) {
+  while (Date.now() - started < timeoutMs) {
     await sleep(250);
     if (unloading) return true;
     if (following && !wasReady && stepReady(following)) return false;
@@ -473,40 +457,7 @@ function stepReady(step: RecipeStep | undefined): boolean {
   }
 }
 
-function showCheckpoint(index: number, step: RecipeStep, target: HTMLElement, following: RecipeStep | undefined, onContinue: () => void): void {
-  document.querySelector("#hekate-replay-checkpoint")?.remove();
-  target.style.outline = "4px solid #59b99a";
-  target.scrollIntoView({ block: "center" });
-  const host = document.createElement("div");
-  host.id = "hekate-replay-checkpoint";
-  host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
-  const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>Paso ${index + 1}: revisa y guarda</h1><p>HEKATE llenó esta sección. Revísala y pulsa <strong></strong> tú. HEKATE continúa sola en la pantalla o el modal siguiente.</p><button type="button" data-continue>Ya guardé y la pantalla no cambió</button><button type="button" data-stop>Terminar aquí</button></aside>`;
-  shadow.querySelector("strong")!.textContent = `«${step.label}»`;
-  let continued = false;
-  const proceed = () => { if (continued) return; continued = true; cleanup(); onContinue(); };
-  // Si tras el clic del usuario APARECE el siguiente campo (p. ej. un modal) sin recargar, HEKATE sigue sola.
-  // Si ya estaba visible antes (secciones con los mismos IDs), espera a la página nueva: nunca escribe en la vieja.
-  const followingWasReady = stepReady(following);
-  const onTargetClick = () => {
-    if (followingWasReady) return;
-    const started = Date.now();
-    const poll = setInterval(() => {
-      if (unloading || continued || Date.now() - started > 20_000) { clearInterval(poll); return; }
-      if (stepReady(following)) { clearInterval(poll); proceed(); }
-    }, 300);
-  };
-  target.addEventListener("click", onTargetClick, { capture: true, once: true });
-  const cleanup = () => { target.style.outline = ""; target.removeEventListener("click", onTargetClick, { capture: true }); host.remove(); };
-  shadow.querySelector("[data-continue]")!.addEventListener("click", proceed);
-  shadow.querySelector("[data-stop]")!.addEventListener("click", () => {
-    cleanup();
-    void chrome.runtime.sendMessage({ type: "replay:finish", aborted: true });
-  });
-  document.documentElement.append(host);
-}
-
-function showReview(recipe: Recipe, review: ReplayState["review"], aborted: boolean, finalSave?: string, target?: HTMLElement): void {
+function showReview(recipe: Recipe, review: ReplayState["review"], aborted: boolean): void {
   document.querySelector("#hekate-replay-review")?.remove();
   const host = document.createElement("div");
   host.id = "hekate-replay-review";
@@ -514,8 +465,8 @@ function showReview(recipe: Recipe, review: ReplayState["review"], aborted: bool
   const shadow = host.attachShadow({ mode: "open" });
   const labels = { direct: "Cronos", derived: "Transform/fijo", missing: "Faltante/preguntar" };
   const items = recipe.steps.filter((step) => review[step.id]).map((step) => review[step.id]!);
-  shadow.innerHTML = `${panelStyles()}<aside><h1>${aborted ? "Reproducción interrumpida" : "Revisión antes de guardar"}</h1><p data-final></p><ul></ul><button type="button">Cerrar revisión</button></aside>`;
-  shadow.querySelector("[data-final]")!.textContent = finalSave ? `Revisa y pulsa «${finalSave}» tú. HEKATE no guarda.` : "HEKATE no pulsó ningún botón de guardar.";
+  shadow.innerHTML = `${panelStyles()}<aside><h1>${aborted ? "Reproducción interrumpida" : "Recorrido terminado"}</h1><p data-final></p><ul></ul><button type="button">Cerrar revisión</button></aside>`;
+  shadow.querySelector("[data-final]")!.textContent = aborted ? "HEKATE se detuvo antes del final." : "HEKATE llenó y guardó cada sección. Revisa en el portal que todo haya quedado.";
   const list = shadow.querySelector("ul")!;
   for (const item of items) {
     const li = document.createElement("li");
@@ -523,44 +474,8 @@ function showReview(recipe: Recipe, review: ReplayState["review"], aborted: bool
     li.textContent = `${item.label} · ${labels[item.state]}`;
     list.append(li);
   }
-  if (target) {
-    target.style.outline = "4px solid #59b99a";
-    target.scrollIntoView({ block: "center" });
-  }
-  shadow.querySelector("button")!.addEventListener("click", () => {
-    if (target) target.style.outline = "";
-    host.remove();
-  });
+  shadow.querySelector("button")!.addEventListener("click", () => host.remove());
   document.documentElement.append(host);
-}
-
-/** Cuenta regresiva visible antes de pulsar Guardar; resuelve false si el usuario la detiene. */
-function countdown(label: string, seconds = 3): Promise<boolean> {
-  document.querySelector("#hekate-autosave")?.remove();
-  const host = document.createElement("div");
-  host.id = "hekate-autosave";
-  host.style.cssText = "position:fixed;inset:12px 12px auto auto;z-index:2147483647";
-  const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `${panelStyles()}<aside role="alert"><h1></h1><button type="button">Detener (lo guardo yo)</button></aside>`;
-  const title = shadow.querySelector("h1")!;
-  document.documentElement.append(host);
-  return new Promise((resolve) => {
-    let left = seconds;
-    const paint = () => { title.textContent = `HEKATE pulsará «${label}» en ${left} s`; };
-    paint();
-    const timer = setInterval(() => {
-      left -= 1;
-      if (left > 0) return paint();
-      clearInterval(timer);
-      host.remove();
-      resolve(!unloading);
-    }, 1_000);
-    shadow.querySelector("button")!.addEventListener("click", () => {
-      clearInterval(timer);
-      host.remove();
-      resolve(false);
-    });
-  });
 }
 
 export function panelStyles(): string {

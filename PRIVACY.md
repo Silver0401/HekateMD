@@ -2,7 +2,7 @@
 
 **Última actualización:** 25 de octubre de 2026
 
-HEKATE es una extensión local para Google Chrome que ayuda a transferir datos desde aplicaciones clínicas autorizadas hacia formularios abiertos por el usuario. HEKATE únicamente rellena campos; nunca envía, guarda ni confirma el formulario del sistema externo.
+HEKATE es una extensión local para Google Chrome que ayuda a transferir datos desde aplicaciones clínicas autorizadas hacia formularios abiertos por el usuario. HEKATE rellena campos y, al reproducir un recorrido que el propio usuario grabó, repite sus clics, incluidos los botones de guardar de cada sección. Si un paso falla, se detiene y pregunta al usuario.
 
 ## Datos que procesa
 

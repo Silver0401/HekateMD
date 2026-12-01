@@ -114,14 +114,11 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
       startWatch(dateField);
       return;
     }
-    const forcedPause = isSaveControl(target);
-    // Solo guardar es pausa; lupa, Nuevo, Aceptar, Sí… (submit/imagen de WebForms) se reproducen como clic.
-    const pause = forcedPause;
+    // Todo clic se reproduce solo, también Guardar (orden de Ismael, 2026-12-01).
     // El clic sigue su curso: el portal guarda la sección con el paciente de prueba.
-    const step: DraftRecipeStep = { ...stepFor(target, pause ? "checkpoint" : "click"), ...(forcedPause ? { forcedPause } : {}) };
-    if (watch && !pause && !isSubmitControl(target)) watch.clickIds.push(step.id); // posible celda del calendario
+    const step: DraftRecipeStep = stepFor(target, "click");
+    if (watch && !isSaveControl(target) && !isSubmitControl(target)) watch.clickIds.push(step.id); // posible celda del calendario
     send(step);
-    if (pause) feedback.textContent = `«${controlText(target) || "Guardar"}» quedó como pausa: al reproducir lo pulsas tú.`;
   };
 
   const onValue = (event: Event) => {
@@ -227,8 +224,7 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
         const transforms = transformsFromRow(row);
         return { ...step, source: sourceFromRow(row, draft), ...(transforms.length ? { transforms } : {}) };
       }
-      const pause = draft.forcedPause || row.querySelector<HTMLInputElement>("[data-pause]")!.checked;
-      return { ...step, action: pause ? "checkpoint" : "click" };
+      return step;
     });
     const first = steps[0]!.page;
     const now = Date.now();
@@ -241,7 +237,6 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
         steps: persisted,
         timeoutMs: 15_000,
         isDefault: shadow.querySelector<HTMLInputElement>("#hekate-recipe-default")!.checked,
-        autoSave: shadow.querySelector<HTMLInputElement>("#hekate-recipe-autosave")!.checked,
         createdAt: now,
         updatedAt: now
       });
@@ -359,16 +354,8 @@ function clickRow(step: DraftRecipeStep, index: number): HTMLElement {
   row.dataset.step = String(index);
   row.className = "click-row";
   const title = document.createElement("strong");
-  title.textContent = `${step.action === "checkpoint" ? "⏸" : "▶"} ${step.label}`;
-  const label = document.createElement("label");
-  label.className = "check";
-  const pause = document.createElement("input");
-  pause.type = "checkbox";
-  pause.dataset.pause = "";
-  pause.checked = step.action === "checkpoint";
-  pause.disabled = Boolean(step.forcedPause);
-  label.append(pause, document.createTextNode(step.forcedPause ? " Pausa: lo pulsas tú (botón de guardar)" : " Pausa: lo pulsas tú"));
-  row.append(title, label);
+  title.textContent = `▶ ${step.label}`;
+  row.append(title);
   return row;
 }
 
@@ -412,7 +399,7 @@ function panel(): string {
 }
 
 function reviewPanel(): string {
-  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><label class="check"><input id="hekate-recipe-autosave" type="checkbox" /> Guardar automáticamente cada sección (3 s para detener)</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics y pausas</h2><p>⏸ = HEKATE se detiene y tú pulsas ese botón. Los botones de guardar siempre son pausa.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
+  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics</h2><p>HEKATE pulsa sola todos los botones, incluidos los de guardar.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
 }
 
 function styles(): string {

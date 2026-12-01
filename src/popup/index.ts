@@ -226,9 +226,9 @@ async function requireHttpTab(message: string): Promise<chrome.tabs.Tab> {
 }
 
 function replayMessage(status: string | undefined, filled: number): string {
-  if (status === "checkpoint") return `${filled} campos listos. Revisa la sección y pulsa Guardar en el portal; HEKATE sigue en la pantalla siguiente.`;
+  if (status === "checkpoint") return `${filled} campos listos; HEKATE sigue en la pantalla siguiente.`;
   if (status === "navigating") return "El portal cambió de página; HEKATE continúa allí.";
-  return `${filled} campos preparados. Revisa el portal antes de guardar.`;
+  return `${filled} campos llenados; HEKATE terminó el recorrido. Revisa el portal.`;
 }
 
 function downloadDiagnostic(structure: unknown): void {

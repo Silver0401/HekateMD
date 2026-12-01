@@ -232,18 +232,8 @@ function recipeRow(recipe: Recipe): HTMLElement {
   const title = document.createElement("h3");
   const location = document.createElement("p");
   title.textContent = `${recipe.name}${recipe.isDefault ? " · predeterminada" : ""}`;
-  location.textContent = `${recipe.portal.origin}${recipe.portal.path} · v${recipe.version} · ${recipe.steps.length} pasos · ${recipe.steps.filter((step) => step.action === "checkpoint").length} pausas de guardado`;
-  const auto = document.createElement("label");
-  auto.className = "check";
-  const autoBox = document.createElement("input");
-  autoBox.type = "checkbox";
-  autoBox.checked = Boolean(recipe.autoSave);
-  autoBox.addEventListener("change", async () => {
-    await saveRecipe({ ...recipe, autoSave: autoBox.checked, updatedAt: Date.now() });
-    feedback.textContent = autoBox.checked ? `«${recipe.name}»: guardado automático activado.` : `«${recipe.name}»: guardas tú cada sección.`;
-  });
-  auto.append(autoBox, document.createTextNode(" Guardar automáticamente cada sección (3 s para detener)"));
-  info.append(title, location, auto);
+  location.textContent = `${recipe.portal.origin}${recipe.portal.path} · v${recipe.version} · ${recipe.steps.length} pasos · guarda sola cada sección`;
+  info.append(title, location);
   row.append(info, connectorButton("Borrar", async () => {
     if (!confirm(`¿Borrar el recorrido ${recipe.name}?`)) return;
     await removeRecipe(recipe.id);

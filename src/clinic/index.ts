@@ -146,9 +146,9 @@ async function replayPortal(recipeId: string): Promise<void> {
   }
   feedback.textContent = recipeId === SOM_FLOW_ID
     ? "Flujo SOM en marcha en el portal. Deja esta pestaña abierta."
-    : response.data.status === "checkpoint"
-    ? `${response.data.fieldsFilled} campos listos. Ve al portal, revisa la sección y pulsa Guardar tú; HEKATE sigue en la pantalla siguiente. Deja esta pestaña abierta.`
-    : `${response.data.fieldsFilled} campos preparados. Revisa el portal y guarda manualmente.`;
+    : response.data.status === "checkpoint" || response.data.status === "navigating"
+    ? "HEKATE sigue sola en el portal, pantalla por pantalla. Deja esta pestaña abierta."
+    : `${response.data.fieldsFilled} campos llenados; HEKATE terminó el recorrido. Revisa el portal.`;
 }
 
 function patientPayload(value: HekatePatientDetail): Record<string, unknown> {

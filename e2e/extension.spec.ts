@@ -128,7 +128,7 @@ test("captura un diagnóstico sin valores del formulario", async () => {
   expect(JSON.stringify(response.structure)).not.toContain("5550001122");
 });
 
-test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe sin enviar", async () => {
+test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe y guarda sola", async () => {
   await portal.goto("http://localhost:3000/portal/workflow");
   await startRecording(portal);
   await portal.locator("#workflow-name").fill("Paciente Temporal E2E");
@@ -141,7 +141,7 @@ test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe sin
   await portal.locator("#workflow-reference").fill("CATALOGO-7");
   await portal.frameLocator('iframe[title="Detalle adicional del flujo"]').locator("#workflow-frame-note").fill("5551112233");
   await portal.locator("#workflow-save").click();
-  // Al grabar, el Guardar del usuario sí se ejecuta (paciente de prueba) y queda como pausa.
+  // Al grabar, el Guardar del usuario sí se ejecuta (paciente de prueba) y queda como clic.
   expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(1);
   await portal.locator("#hekate-record-stop").click();
 
@@ -173,10 +173,10 @@ test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe sin
   expect(result.ok).toBe(true);
   expect(result.data.fieldsFilled).toBe(5);
   expect(result.data.status).toBe("done");
-  // La recarga reinició el contador del mock: HEKATE no envió nada al reproducir.
-  expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
+  // La recarga reinició el contador del mock: el único envío es el Guardar que HEKATE pulsó sola.
+  expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(1);
   await expect(portal.locator("#hekate-replay-review")).toBeVisible();
-  await expect(portal.locator("#hekate-replay-review")).toContainText("Guardar expediente");
+  await expect(portal.locator("#hekate-replay-review")).toContainText("Recorrido terminado");
 });
 
 test("vincula, lista, imprime y rellena desde el backend Cronos local", async () => {
@@ -223,7 +223,7 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await clinic.close();
 });
 
-test("graba y reproduce un portal WebForms multipágina con pausas de guardado", async () => {
+test("graba y reproduce un portal WebForms multipágina y guarda cada sección sola", async () => {
   await fetch("http://localhost:3000/legacy/reset", { method: "POST" });
   await portal.goto("http://localhost:3000/legacy/datos.aspx");
   await startRecording(portal);
@@ -250,8 +250,8 @@ test("graba y reproduce un portal WebForms multipágina con pausas de guardado",
   await slotRow(portal, "Fecha de nacimiento").locator("[data-date]").selectOption("DD/MM/YYYY");
   await assignSlot(portal, "Nota de evolución", "patient", "notas");
   await assignSlot(portal, "CIE-10", "patient", "cie");
-  // Botón imagen (asp:ImageButton) y enlace con solo ícono: pausas forzadas, no editables.
-  await expect(portal.locator("#hekate-clicks input[data-pause]:checked:disabled")).toHaveCount(2);
+  // Botón imagen (asp:ImageButton) y enlace con solo ícono: clics normales, sin pausa.
+  await expect(portal.locator("#hekate-clicks input[data-pause]")).toHaveCount(0);
   await portal.locator("#hekate-recipe-name").fill("SOM consulta E2E");
   await portal.locator("#hekate-recipe-save").click();
   await expect(portal.locator("#hekate-recorder")).toHaveCount(0);
@@ -260,7 +260,7 @@ test("graba y reproduce un portal WebForms multipágina con pausas de guardado",
   for (const typed of ["Paciente Prueba SOM", "15/03/1988", "Nota de prueba grabada"]) expect(stored).not.toContain(typed);
   const recipe = JSON.parse(stored).find((item: { name: string }) => item.name === "SOM consulta E2E");
   expect(recipe.portal.path).toBe("/legacy/datos.aspx");
-  expect(recipe.steps.filter((step: { action: string }) => step.action === "checkpoint")).toHaveLength(2);
+  expect(recipe.steps.filter((step: { action: string }) => step.action === "checkpoint")).toHaveLength(0);
   expect((await (await fetch("http://localhost:3000/legacy/state")).json()).saves).toBe(2);
 
   // Reproducción real: vista clínica con el paciente del backend mock.
@@ -271,26 +271,19 @@ test("graba y reproduce un portal WebForms multipágina con pausas de guardado",
   await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
   await clinic.locator("#recipe-select").selectOption({ label: "localhost:3000 · SOM consulta E2E" });
   await clinic.locator("#replay-recipe").click();
-  await expect(clinic.locator("#fill-feedback")).toContainText("pulsa Guardar tú");
+  await expect(clinic.locator("#fill-feedback")).toContainText("HEKATE");
 
-  await expect(portal.locator("#ctl00_txtNombre")).toHaveValue("Ada Prueba Local");
-  await expect(portal.locator("#ctl00_ddlSexo")).toHaveValue("F");
-  await expect(portal.locator("#ctl00_txtFechaNac")).toHaveValue("01/01/1990");
-  await expect(portal.locator("#hekate-replay-checkpoint")).toBeVisible();
-  expect((await (await fetch("http://localhost:3000/legacy/state")).json()).saves).toBe(2);
-
-  // El usuario guarda la sección; HEKATE retoma solo en la página siguiente.
-  await portal.locator("#ctl00_btnGuardar").click();
-  await portal.waitForURL("**/legacy/nota.aspx");
-  await expect(portal.locator("#ctl00_txtNota")).toHaveValue("Evolución ficticia para prueba local.");
-  await expect(portal.locator("#ctl00_txtCie")).toHaveValue("Z09");
+  // HEKATE llena, pulsa Guardar, sigue sola en la página siguiente y pulsa el Guardar final.
+  await portal.waitForURL("**/legacy/fin.aspx");
   await expect(portal.locator("#hekate-replay-review")).toBeVisible();
-  await expect(portal.locator("#hekate-replay-review")).toContainText("Guardar nota");
+  await expect(portal.locator("#hekate-replay-review")).toContainText("Recorrido terminado");
   const state = await (await fetch("http://localhost:3000/legacy/state")).json();
-  expect(state.saves).toBe(3);
+  expect(state.saves).toBe(4);
   expect(state.datos["ctl00$txtNombre"]).toBe("Ada Prueba Local");
   expect(state.datos["ctl00$ddlSexo"]).toBe("F");
   expect(state.datos["ctl00$txtFechaNac"]).toBe("01/01/1990");
+  expect(state.nota["ctl00$txtNota"]).toBe("Evolución ficticia para prueba local.");
+  expect(state.nota["ctl00$txtCie"]).toBe("Z09");
 
   const storage = await worker.evaluate(async () => JSON.stringify({ local: await chrome.storage.local.get(), session: await chrome.storage.session.get() }));
   for (const phi of ["Ada Prueba Local", "Evolución ficticia", "MOCK900101MNLCCC01"]) expect(storage).not.toContain(phi);
