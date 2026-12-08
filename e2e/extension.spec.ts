@@ -290,6 +290,43 @@ test("graba y reproduce un portal WebForms multipágina y guarda cada sección s
   await clinic.close();
 });
 
+test("postback parcial (UpdatePanel): espera a que termine cada Guardar y no escribe en la sección vieja", async () => {
+  await fetch("http://localhost:3000/legacy/parcial/reset", { method: "POST" });
+  await portal.goto("http://localhost:3000/legacy/parcial.aspx");
+  const page = { origin: "http://localhost:3000", path: "/legacy/parcial.aspx" };
+  const step = (id: string, action: string, label: string, css: string, source?: unknown) =>
+    ({ id, action, label, selectors: [{ strategy: "id", value: css }], page, ...(source ? { source } : {}) });
+  const recipe = {
+    version: 1, id: "e2e-parcial", name: "Parcial E2E", portal: page, timeoutMs: 15_000, isDefault: false, createdAt: Date.now(), updatedAt: Date.now(),
+    steps: [
+      step("p1", "set", "Nombre", "#ctl00_txtNombre1", { type: "fixed", value: "Ana" }),
+      step("p2", "click", "Guardar", "#ctl00_btnGuardar1"),
+      step("p3", "set", "Sin antecedentes", "#ctl00_chkSeccion2", { type: "fixed", value: true }),
+      step("p4", "set", "Nota", "#ctl00_txtNota2", { type: "fixed", value: "nota dos" }),
+      step("p5", "click", "Guardar", "#ctl00_btnGuardar2")
+    ]
+  };
+  await worker.evaluate(async (item) => {
+    const current = ((await chrome.storage.local.get("recipes")).recipes ?? []) as Array<{ id: string }>;
+    await chrome.storage.local.set({ recipes: [...current.filter((entry) => entry.id !== item.id), item] });
+  }, recipe);
+
+  const started = Date.now();
+  const result = await bg({ type: "replay:start", recipeId: "e2e-parcial", payload: {}, patientId: "e2e" });
+  expect(result.ok).toBe(true);
+  await expect.poll(async () => (await (await fetch("http://localhost:3000/legacy/parcial/state")).json()).saves.length, { timeout: 20_000 }).toBe(2);
+  const elapsed = Date.now() - started;
+  const { saves } = await (await fetch("http://localhost:3000/legacy/parcial/state")).json();
+  expect(saves[0]["ctl00$btnGuardar1"]).toBe("Guardar");
+  expect(saves[0]["ctl00$txtNombre1"]).toBe("Ana");
+  // La sección 2 se llenó DESPUÉS de que el panel se volvió a pintar: el segundo Guardar la trae completa.
+  expect(saves[1]["ctl00$btnGuardar2"]).toBe("Guardar");
+  expect(saves[1]["ctl00$chkSeccion2"]).toBe("on");
+  expect(saves[1]["ctl00$txtNota2"]).toBe("nota dos");
+  // Dos postbacks de 2.5 s: sin esperas fijas de 10–30 s por Guardar.
+  expect(elapsed).toBeLessThan(12_000);
+});
+
 function slotRow(page: Page, label: string) {
   return page.locator("#hekate-slots article").filter({ has: page.locator("strong", { hasText: label }) });
 }

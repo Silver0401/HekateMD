@@ -22,6 +22,7 @@ export type InternalMessage =
   | { type: "rec:get" }
   | { type: "rec:remove"; ids: string[] }
   | { type: "page:click"; token: string }
+  | { type: "page:busy" }
   | { type: "rec:clear" }
   | { type: "session:hello" }
   | { type: "portal:sync" }

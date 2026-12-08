@@ -16,6 +16,12 @@ type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 let unloading = false;
 addEventListener("beforeunload", () => { unloading = true; });
 addEventListener("pagehide", () => { unloading = true; });
+/** Navigation API (Chrome 102+): avisa al ENVIAR un postback completo, antes de que el servidor responda. */
+const navigationApi = (globalThis as unknown as { navigation?: EventTarget }).navigation;
+let navigationStarted = 0;
+navigationApi?.addEventListener("navigate", (event) => {
+  if (!(event as unknown as { destination?: { sameDocument?: boolean } }).destination?.sameDocument) navigationStarted += 1;
+});
 
 let activeRun: Promise<SegmentResult> | null = null;
 
@@ -160,12 +166,8 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
         }
         await progress({ next: index + 1 });
         if (step.action === "click") {
-          if (isSubmitControl(target)) {
-            if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
-          } else {
-            click(target);
-            await sleep(1_000);
-          }
+          // Submit, imagen o enlace javascript:__doPostBack: todos pueden mandar la página al servidor.
+          if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
         } else {
           setField(target, value, undo);
           filledHere += 1;
@@ -257,25 +259,54 @@ function followingStep(recipe: Recipe, index: number, payload: Record<string, un
   return recipe.steps.slice(index + 1).find((next) => conditionMatches(next.condition, payload));
 }
 
-/** Guardar con postback lento: si se sigue antes de que recargue, se escribiría en la página vieja. */
+/** Tope de espera tras un clic; el tiempo real lo marca el portal (ver `pressAndSettle`). */
 function settleTime(target: HTMLElement, following: RecipeStep | undefined): number {
   return following && isSaveControl(target) ? 30_000 : 10_000;
 }
 
+/** ¿Hay un postback parcial (UpdatePanel) o petición AJAX en curso? null = no se pudo preguntar. */
+async function pageBusy(): Promise<{ known: boolean; busy: boolean } | null> {
+  const response = await chrome.runtime.sendMessage({ type: "page:busy" }).catch(() => null) as { ok?: boolean; known?: boolean; busy?: boolean } | null;
+  return response?.ok ? { known: Boolean(response.known), busy: Boolean(response.busy) } : null;
+}
+
 /**
- * Pulsa un botón que envía el formulario o abre un modal y espera a que el portal reaccione.
- * true = la página está navegando (la reproducción sigue en la página nueva).
+ * Pulsa un control y espera a que el portal termine de reaccionar, sin tiempos fijos:
+ *  - postback completo (recarga): se detecta al enviarse y se espera la página nueva → true;
+ *  - postback parcial de ASP.NET AJAX: se espera a que termine la petición → false;
+ *  - aparece el paso siguiente (modal, sección nueva) → false;
+ *  - nada en curso tras un instante de gracia → false.
+ * Sin señales del portal (navegador viejo, sin ASP.NET AJAX) se usa la espera acotada de antes.
  */
 async function pressAndSettle(target: HTMLElement, following: RecipeStep | undefined, timeoutMs = 10_000): Promise<boolean> {
   const wasReady = stepReady(following);
+  const navigationsBefore = navigationStarted;
   click(target);
   const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    await sleep(250);
+  let sawBusy = false;
+  while (true) {
+    await sleep(200);
     if (unloading) return true;
+    const elapsed = Date.now() - started;
+    if (navigationStarted !== navigationsBefore) {
+      // Postback completo enviado: la respuesta puede tardar; se espera la recarga (hasta 60 s).
+      if (elapsed > Math.max(timeoutMs, 60_000)) return unloading;
+      continue;
+    }
+    if (elapsed > timeoutMs) return unloading;
     if (following && !wasReady && stepReady(following)) return false;
+    const state = await pageBusy();
+    if (unloading) return true;
+    if (state?.busy) { sawBusy = true; continue; }
+    if (sawBusy) {
+      await sleep(250); // el portal termina de pintar la sección
+      return unloading;
+    }
+    // Con el portal respondiendo y Navigation API disponible, si nada arrancó en 1.2 s no hay nada que esperar.
+    if (state && navigationApi && elapsed > 1_200) return unloading;
+    // Sin poder preguntar al portal: un clic que no envía nada (casilla, tarjeta, modal local) sigue como antes, a 1 s.
+    if (!state && elapsed > 1_000 && !isSubmitControl(target) && !target.closest("a[href^='javascript:' i]")) return unloading;
   }
-  return unloading;
 }
 
 function valueFor(step: RecipeStep, payload: Record<string, unknown>): unknown {

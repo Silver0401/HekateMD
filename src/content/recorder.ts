@@ -1,5 +1,6 @@
 import { randomId } from "../shared/random-id";
 import { PAYLOAD_FIELDS, type LearnableFieldKey } from "../connectors/field-keys";
+import { fieldNameLabel, meaningful, suggestedKey } from "../connectors/field-hints";
 import { isSaveControl, isSubmitControl, controlText } from "../connectors/save-controls";
 import { selectorsForFrame, selectorsForTarget, visibleText } from "../connectors/selectors";
 import { toIsoDate } from "../recipes/recipe";
@@ -278,7 +279,7 @@ function stepFor(target: HTMLElement, action: "click" | "set" | "checkpoint"): D
 
 function labelFor(target: HTMLElement): string {
   const isButtonInput = isTag(target, "INPUT") && ["button", "submit", "image", "reset"].includes((target as HTMLInputElement).type);
-  if (isField(target) && !isButtonInput) return target.labels?.[0]?.textContent?.trim() || target.getAttribute("aria-label") || target.getAttribute("title") || cellLabel(target) || target.getAttribute("name") || target.id || "Campo";
+  if (isField(target) && !isButtonInput) return meaningful(target.labels?.[0]?.textContent) || meaningful(target.getAttribute("aria-label")) || meaningful(target.getAttribute("title")) || meaningful(cellLabel(target)) || fieldNameLabel(target.id, target.getAttribute("name")) || "Campo";
   return controlText(target) || visibleText(target) || target.getAttribute("title") || "Acción";
 }
 
@@ -324,9 +325,11 @@ function slotRow(step: DraftRecipeStep, index: number): HTMLElement {
   const key = document.createElement("select");
   key.dataset.key = "";
   key.innerHTML = PAYLOAD_FIELDS.map((field) => `<option value="${field.key}">${field.label}</option>`).join("");
-  const suggested = suggestedKey(step.label);
+  // Además de la etiqueta, el id/name del campo (SOM: txtAvisoFechaNacimiento, txtPermiteMDATelefono…).
+  const signals = [step.label, ...step.selectors.map((selector) => selector.value)].join(" ");
+  const suggested = suggestedKey(signals);
   if (typeof step.recordedValue === "boolean") source.value = "fixed"; // casillas: respuesta fija del escenario
-  else if (/correo|e-?mail/i.test(step.label)) source.value = "fixed"; // correo genérico del portal (sincorreo@…)
+  else if (/correo|e-?mail/i.test(signals)) source.value = "fixed"; // correo genérico del portal (sincorreo@…)
   else if (suggested) key.value = suggested;
   else if (step.fieldKind === "select" || step.fieldKind === "radio") source.value = "fixed"; // p. ej. Tipo de consulta
   else source.value = "skip"; // texto sin dato en Cronos: no preguntar
@@ -381,17 +384,6 @@ function transformsFromRow(row: HTMLElement): TransformSpec[] {
   }
   if (row.querySelector<HTMLInputElement>("[data-upper]")!.checked) transforms.push({ type: "uppercase" });
   return transforms;
-}
-
-function suggestedKey(label: string): LearnableFieldKey | null {
-  const normalized = label.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es-MX");
-  const hints: Array<[RegExp, LearnableFieldKey]> = [
-    [/curp/, "curp"], [/estado civil/, "estadoCivil"], [/ocupacion/, "ocupacion"], [/escolaridad/, "escolaridad"], [/nacimiento|f\.? ?nac/, "fechaNacimiento"], [/\bedad\b/, "edad"], [/sexo|genero/, "sexo"],
-    [/telefono|celular|tel\b/, "telefono"], [/\bcie\b|cie-?10/, "cie"], [/diagnostico/, "diagnostico"],
-    [/nota|evolucion|padecimiento|subjetivo|historia/, "notas"], [/resumen/, "resumen"],
-    [/paterno/, "apellidoPaterno"], [/materno/, "apellidoMaterno"], [/apellido/, "apellidos"], [/nombre completo|paciente/, "nombreCompleto"], [/nombre/, "nombre"]
-  ];
-  return hints.find(([pattern]) => pattern.test(normalized))?.[1] ?? null;
 }
 
 function panel(): string {

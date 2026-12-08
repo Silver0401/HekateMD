@@ -114,7 +114,62 @@ const legacyPages = {
   "/legacy/fin.aspx": () => legacyShell("SOM Plus · Consulta registrada", "<p id=\"legacy-done\">Consulta registrada.</p>")
 };
 
+// Postback PARCIAL estilo ASP.NET AJAX (UpdatePanel): Guardar no recarga; el servidor tarda y la
+// sección completa se vuelve a pintar con lo que recibió. Lo escrito durante la petición se pierde.
+const partialState = { saves: [] };
+const partialPanel = (values = {}) => `<div id="upPanel"><table><tbody>
+<tr><td>Nombre:</td><td><input type="text" name="ctl00$txtNombre1" id="ctl00_txtNombre1" value="${values["ctl00$txtNombre1"] ?? ""}"></td></tr>
+<tr><td colspan="2"><input type="submit" name="ctl00$btnGuardar1" id="ctl00_btnGuardar1" value="Guardar"></td></tr>
+<tr><td>Sin antecedentes:</td><td><input type="checkbox" name="ctl00$chkSeccion2" id="ctl00_chkSeccion2" ${values["ctl00$chkSeccion2"] ? "checked" : ""}></td></tr>
+<tr><td>Nota:</td><td><input type="text" name="ctl00$txtNota2" id="ctl00_txtNota2" value="${values["ctl00$txtNota2"] ?? ""}"></td></tr>
+<tr><td colspan="2"><input type="submit" name="ctl00$btnGuardar2" id="ctl00_btnGuardar2" value="Guardar"></td></tr>
+</tbody></table></div>`;
+const partialPage = () => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>SOM Plus · Parcial</title><script>
+let busy = false;
+let current = null;
+window.Sys = { WebForms: { PageRequestManager: { getInstance: () => ({ get_isInAsyncPostBack: () => busy }) } } };
+document.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  // Como PageRequestManager: un postback nuevo cancela el que sigue en curso.
+  current?.abort();
+  const controller = current = new AbortController();
+  busy = true;
+  const body = new URLSearchParams(new FormData(event.target, event.submitter));
+  try {
+    const html = await (await fetch("/legacy/parcial/save", { method: "POST", body, signal: controller.signal })).text();
+    document.getElementById("upPanel").outerHTML = html;
+  } catch { return; }
+  if (current === controller) busy = false;
+});
+</script></head><body><h1>SOM Plus · Parcial</h1><form method="post" action="/legacy/parcial.aspx" id="aspnetForm">${partialPanel()}</form></body></html>`;
+
 async function legacy(request, response, pathname) {
+  if (pathname === "/legacy/parcial.aspx") {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    response.end(partialPage());
+    return true;
+  }
+  if (pathname === "/legacy/parcial/save" && request.method === "POST") {
+    const fields = Object.fromEntries(new URLSearchParams(await readBody(request)));
+    let aborted = false;
+    response.on("close", () => { if (!response.writableEnded) aborted = true; });
+    await new Promise((done) => setTimeout(done, 2_500));
+    if (aborted) return true; // postback cancelado: el servidor no guarda
+    partialState.saves.push(fields);
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end(partialPanel(fields));
+    return true;
+  }
+  if (pathname === "/legacy/parcial/state") {
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    response.end(JSON.stringify(partialState));
+    return true;
+  }
+  if (pathname === "/legacy/parcial/reset" && request.method === "POST") {
+    partialState.saves = [];
+    response.writeHead(204).end();
+    return true;
+  }
   if (pathname === "/legacy/state") {
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     response.end(JSON.stringify(legacyState));

@@ -177,6 +177,22 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
         });
         return { ok: Boolean(result?.result) };
       }
+      case "page:busy": {
+        // ¿Sigue en curso un postback parcial (ASP.NET AJAX / UpdatePanel) o una petición jQuery? Se pregunta al mundo de la página.
+        if (senderTab === undefined) return { ok: false };
+        const [result] = await chrome.scripting.executeScript({
+          target: { tabId: senderTab, frameIds: [sender.frameId ?? 0] },
+          world: "MAIN",
+          func: () => {
+            const page = window as unknown as { Sys?: { WebForms?: { PageRequestManager?: { getInstance?: () => { get_isInAsyncPostBack?: () => boolean } } } }; jQuery?: { active?: number } };
+            let prm: { get_isInAsyncPostBack?: () => boolean } | undefined;
+            try { prm = page.Sys?.WebForms?.PageRequestManager?.getInstance?.(); } catch { prm = undefined; }
+            const ajax = Boolean(prm?.get_isInAsyncPostBack?.()) || (page.jQuery?.active ?? 0) > 0;
+            return { known: Boolean(prm) || typeof page.jQuery?.active === "number", busy: ajax };
+          }
+        });
+        return { ok: true, ...(result?.result as { known: boolean; busy: boolean } | undefined ?? { known: false, busy: false }) };
+      }
       case "flow:start":
         return startFlow(message.payload, message.patientId, message.tabId);
       case "replay:switch":
@@ -521,6 +537,8 @@ function isInternalMessage(value: unknown): value is InternalMessage {
       return true;
     case "page:click":
       return typeof message.token === "string" && /^[\w-]{8,64}$/.test(message.token);
+    case "page:busy":
+      return true;
     case "rec:remove":
       return Array.isArray(message.ids) && message.ids.every((id) => typeof id === "string");
     case "flow:start":

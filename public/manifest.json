@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "HEKATE",
   "description": "Router local para automatizar formularios desde aplicaciones clínicas autorizadas.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq5J6d3PrPCYhKlm2v8zFktF8QEYwbmqKS4xUvbMGhjktFwRUg+gtGuy2o/PqxCvDRycMcuojM4a2B3haw8NDm7fO8Z3al1LV6o8TKpOcIgaZ+59Z+q103BVo4K5+XS6rysLfYmY9H3qJ75pJYXNBfqIiFVaWL+ncWsQ+Q37gId9MP9JvbaszKiCq84TxJqoVZ4LsuSwiro2dwqVp2ZEdHnWtyTdtNjl8ofHYmWFIdcfpghCx6Kp5HGy+gUd9uC/cZe4vZ7uIgIea8MGGGDs1tk4F2ElwPYJ/Fctfwiq9856K4Gg9x3QRw9PTcWzisaGObpq5/k2TYrk4V6iMMcRdhQIDAQAB",
   "minimum_chrome_version": "120",
   "permissions": [
