@@ -86,7 +86,7 @@ export function describeCronosLinkError(
     : `Cronos ${environment === "production" ? "producción" : environment === "development" ? "desarrollo" : "local"}`;
   if (error.status === 404) {
     return new CronosRequestError(
-      `${source} no tiene disponible la vinculación de Hekate (HTTP 404). Usa el mismo entorno donde generaste el código o despliega las rutas de Hekate.`,
+      `${source} no tiene disponible la vinculación de EchoMD (HTTP 404). Usa el mismo entorno donde generaste el código o despliega las rutas de EchoMD.`,
       error.status
     );
   }
@@ -149,7 +149,7 @@ export async function redeemCronosCode(
 
 async function cronosRequest(request: { action: "list" } | { action: "detail"; id: string }): Promise<any> {
   const session = await getCronosSession();
-  if (!session) throw new Error("Vincula Hekate con Cronos para continuar.");
+  if (!session) throw new Error("Vincula EchoMD con Cronos para continuar.");
   try {
     if (session.relayUrl) return await relayRequest(session.relayUrl, { ...request, token: session.token });
     const path = request.action === "list" ? "/hekate-data" : `/hekate-data/${encodeURIComponent(request.id)}`;

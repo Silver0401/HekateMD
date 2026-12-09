@@ -91,14 +91,14 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     if (ids.length) void chrome.runtime.sendMessage({ type: "rec:remove", ids }).then((response: { count?: number } | undefined) => {
       if (typeof response?.count === "number") setCount(response.count);
     }).catch(() => undefined);
-    feedback.textContent = `«${step.label}»: fecha con calendario. Al reproducir, HEKATE elige año, mes y día sola.`;
+    feedback.textContent = `«${step.label}»: fecha con calendario. Al reproducir, EchoMD elige año, mes y día sola.`;
   };
 
   const send = (step: DraftRecipeStep) => {
     void chrome.runtime.sendMessage({ type: "rec:upsert", step }).then((response: { ok?: boolean; count?: number } | undefined) => {
       if (response?.ok && typeof response.count === "number") setCount(response.count);
       else if (response && !response.ok) feedback.textContent = "La grabación terminó en otra ventana.";
-    }).catch(() => { feedback.textContent = "No se pudo guardar el paso; reabre el popup de HEKATE."; });
+    }).catch(() => { feedback.textContent = "No se pudo guardar el paso; reabre el popup de EchoMD."; });
   };
 
   const onClick = (event: MouseEvent) => {
@@ -391,7 +391,7 @@ function panel(): string {
 }
 
 function reviewPanel(): string {
-  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics</h2><p>HEKATE pulsa sola todos los botones, incluidos los de guardar.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
+  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics</h2><p>EchoMD pulsa sola todos los botones, incluidos los de guardar.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
 }
 
 function styles(): string {

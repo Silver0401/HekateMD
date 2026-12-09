@@ -64,8 +64,8 @@ export async function branchAfterSearch(state: ReplayState, payload: Record<stri
   if (choice.kind === "manual" || choice.kind === "permit") {
     if (choice.kind === "permit") found[choice.index]!.element.style.outline = "4px solid #c28622";
     toast(choice.kind === "permit"
-      ? "Este paciente tiene «Permitir sin MDA». Resuélvelo tú y entra a la consulta: HEKATE sigue en cuanto aparezca."
-      : "Abre tú la consulta del paciente: HEKATE sigue en cuanto aparezca.", 10_000);
+      ? "Este paciente tiene «Permitir sin MDA». Resuélvelo tú y entra a la consulta: EchoMD sigue en cuanto aparezca."
+      : "Abre tú la consulta del paciente: EchoMD sigue en cuanto aparezca.", 10_000);
     return switchTo(config.subsecuenteId, null, { stage: "subsecuente", waitFirst: true }, state, payload);
   }
 
@@ -292,7 +292,7 @@ export async function resolveMonedero(
   }
   await persist(result);
   toast(result === "ok"
-    ? "Monedero del Ahorro válido: HEKATE se salta «Permitir sin Monedero»."
+    ? "Monedero del Ahorro válido: EchoMD se salta «Permitir sin Monedero»."
     : `SOM no aceptó el monedero${modal ? ` («${modal.message}»)` : " (sin respuesta)"}. Sigo con «Permitir sin Monedero». Revisa el monedero en Cronos.`, 7_000);
   return result;
 }

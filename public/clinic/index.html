@@ -3,29 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Pacientes · HEKATE</title>
+    <title>Pacientes · EchoMD</title>
     <link rel="stylesheet" href="./index.css" />
   </head>
   <body class="clinic">
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 5v6h-6" /></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5L4.5 13.5H11l-1 8l8.5-11H12l1-8z" /></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.8v.3" /></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h4" /></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6l6-6" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></symbol>
+    </svg>
     <header class="clinic-header">
       <div class="brand">
-        <span class="mark" aria-hidden="true">H</span>
-        <div><h1>Pacientes de Cronos</h1><p>Consulta temporal de solo lectura</p></div>
+        <img class="logo" src="../icons/echomd.svg" alt="" width="36" height="36" />
+        <div><h1>Pacientes de Cronos</h1><p>Solo lectura · nada se guarda en esta PC</p></div>
       </div>
       <div class="clinic-actions">
-        <button id="refresh" class="secondary" type="button">Actualizar</button>
-        <button id="open-options" class="secondary" type="button">Vinculación</button>
+        <button id="refresh" class="secondary" type="button"><svg class="icon" width="16" height="16"><use href="#i-refresh" /></svg>Actualizar</button>
+        <button id="open-options" class="icon-button" type="button" aria-label="Configuración"><svg class="icon" width="18" height="18"><use href="#i-gear" /></svg></button>
       </div>
     </header>
     <main class="clinic-shell">
       <aside class="patient-panel" aria-labelledby="patients-title">
-        <h2 id="patients-title">Pacientes recientes</h2>
+        <div class="patients-head"><h2 id="patients-title">Pacientes recientes</h2><span id="patients-count"></span></div>
         <p id="clinic-status" role="status" aria-live="polite">Cargando…</p>
         <ul id="patients" class="patient-list"></ul>
       </aside>
-      <section id="detail" class="detail-panel" aria-live="polite">
-        <div class="empty-clinic"><h2>Selecciona un paciente</h2><p>Los datos se consultan al momento y no se guardan en la extensión.</p></div>
-      </section>
+      <section id="detail" class="detail-panel" aria-live="polite"></section>
     </main>
     <section id="print-area" class="print-area" aria-label="Receta imprimible"></section>
     <script src="./index.js"></script>

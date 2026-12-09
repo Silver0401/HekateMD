@@ -134,7 +134,7 @@ function panelMarkup(): string {
     </style>
     <aside aria-label="Aprender formulario">
       <h1>Aprender formulario</h1>
-      <p>Elige una clave y haz clic en su campo. HEKATE nunca enviará el formulario.</p>
+      <p>Elige una clave y haz clic en su campo. EchoMD nunca enviará el formulario.</p>
       <label>Nombre del conector<input id="hekate-name" /></label>
       <label>Clave del payload<select id="hekate-key">${options}</select></label>
       <ul id="hekate-list" aria-label="Campos asignados"></ul>

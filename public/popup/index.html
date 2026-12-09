@@ -3,52 +3,102 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>HEKATE</title>
+    <title>EchoMD</title>
     <link rel="stylesheet" href="./index.css" />
   </head>
   <body class="popup">
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6" /></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M13 6l6 6l-6 6" /></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5" /><path d="M12 16.2v.3" /></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></symbol>
+      <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3.5" /></symbol>
+    </svg>
     <main>
+      <p id="reload-warning" class="reload" role="alert" hidden></p>
+
       <header class="brand">
-        <span class="mark" aria-hidden="true">H</span>
-        <div>
-          <h1>HEKATE</h1>
-          <p>Router clínico local · <span id="hekate-version"></span></p>
-        </div>
+        <img class="logo" src="../icons/echomd.svg" alt="" width="32" height="32" />
+        <span>EchoMD</span>
       </header>
 
-      <section class="status-block" aria-labelledby="status-title">
-        <div class="section-heading">
-          <h2 id="status-title">Estado</h2>
-          <span id="status-indicator" class="indicator">Verificando</span>
+      <!-- Paso 1: el sitio no tiene permiso -->
+      <section id="step-enable" class="step" hidden>
+        <span class="eyebrow">Paso 1 de 2</span>
+        <h1>Habilita EchoMD en este sitio</h1>
+        <p>Así EchoMD puede llenar el portal por ti, pantalla por pantalla.</p>
+        <div class="chip site">
+          <svg class="icon" width="18" height="18"><use href="#i-globe" /></svg>
+          <b id="enable-host"></b><span id="enable-path" class="muted"></span>
         </div>
-        <p id="status-message" role="status" aria-live="polite">Conectando con el router...</p>
+        <button id="enable-portal" class="primary big" type="button">Habilitar para este sitio</button>
+        <button id="skip-to-patients" class="text-button" type="button">Ir a mis pacientes</button>
       </section>
 
-      <section id="fill-report" class="status-block" aria-labelledby="report-title" hidden>
-        <div class="section-heading">
-          <h2 id="report-title">Último llenado</h2>
-          <button id="undo-fill" class="text-button" type="button">Deshacer</button>
+      <!-- Paso 2: ir a los pacientes de Cronos -->
+      <section id="step-patients" class="step" hidden>
+        <span class="eyebrow">Paso 2 de 2</span>
+        <h1>Elige a tu paciente</h1>
+        <p>Abre tus pacientes de Cronos y pulsa «Registro Automático».</p>
+        <div id="enabled-chip" class="chip ok" hidden>
+          <svg class="icon" width="18" height="18"><use href="#i-check" /></svg>
+          <span id="enabled-host"></span>
         </div>
-        <ul id="field-results" class="field-results"></ul>
+        <button id="open-clinic" class="primary big" type="button">Ver pacientes <svg class="icon" width="18" height="18"><use href="#i-arrow" /></svg></button>
       </section>
 
-      <section id="portal-access" class="status-block" aria-labelledby="portal-title" hidden>
-        <div class="section-heading">
-          <h2 id="portal-title">Este portal</h2>
-          <span id="portal-indicator" class="indicator">Sin activar</span>
+      <!-- Registro en curso en esta pestaña -->
+      <section id="step-running" class="step" hidden>
+        <span class="eyebrow">Registro en curso</span>
+        <h1 id="running-title">Registrando en el portal</h1>
+        <p id="running-detail"></p>
+        <div class="progress">
+          <div id="running-track" class="track" role="progressbar" aria-label="Avance del registro" aria-valuemin="0"><div id="running-fill" class="fill"></div></div>
+          <span id="running-count"></span>
         </div>
-        <p id="portal-message">Actívalo para que HEKATE siga grabando y rellenando cuando el portal cambie de página.</p>
-        <button id="enable-portal" class="secondary" type="button">Activar en este portal</button>
+        <p class="hint">Deja abiertas esta pestaña y la de Pacientes de Cronos. EchoMD guarda cada sección sola y se detiene en «Agregar medicamento».</p>
+        <button id="resume-replay" class="text-button" type="button">¿Se quedó parado? Continuar registro</button>
       </section>
 
-       <button id="open-clinic" class="primary" type="button">Abrir pacientes de Cronos</button>
-       <button id="learn-form" class="secondary" type="button">Aprender formulario</button>
-       <button id="record-recipe" class="secondary" type="button">Grabar recorrido</button>
-       <label class="popup-select">Portal y escenario<select id="recipe-select"><option value="">Sin recorridos guardados</option></select></label>
-       <button id="replay-recipe" class="secondary" type="button" disabled>Reproducir</button>
-       <button id="capture-diagnostic" class="secondary" type="button">Descargar diagnóstico del formulario</button>
-       <button id="run-demo" class="secondary" type="button">Abrir y rellenar demo</button>
-      <button id="open-options" class="secondary" type="button">Configurar aplicaciones</button>
+      <!-- Registro detenido: el aviso de fallo está abierto en el portal -->
+      <section id="step-blocked" class="step" hidden>
+        <span class="eyebrow danger">Registro detenido</span>
+        <h1>EchoMD necesita tu ayuda</h1>
+        <p id="blocked-reason"></p>
+        <div class="chip err">
+          <svg class="icon" width="18" height="18"><use href="#i-alert" /></svg>
+          <span>Resuélvelo en el portal con el aviso de EchoMD (Reintentar, Saltar o Abortar).</span>
+        </div>
+        <button id="go-portal" class="primary big" type="button">Continuar registro</button>
+      </section>
+
+      <!-- Grabación en curso -->
+      <section id="step-recording" class="step" hidden>
+        <span class="eyebrow">Grabación en curso</span>
+        <h1>Grabando un recorrido</h1>
+        <p id="recording-detail"></p>
+        <button id="resume-recording" class="primary big" type="button">Continuar grabación</button>
+      </section>
+
+      <details id="status-details" class="status-details">
+        <summary>Versión y estado <svg class="icon" width="16" height="16"><use href="#i-chev" /></svg></summary>
+        <dl>
+          <dt>Versión</dt><dd id="hekate-version"></dd>
+          <dt>Estado</dt><dd><span id="status-indicator" class="indicator">Verificando</span></dd>
+          <dt>Cronos</dt><dd id="cronos-status">…</dd>
+          <dt id="report-label" hidden>Último llenado</dt>
+          <dd id="fill-report" hidden>
+            <span id="report-summary"></span>
+            <ul id="field-results" class="field-results"></ul>
+            <button id="undo-fill" class="text-button" type="button">Deshacer</button>
+          </dd>
+        </dl>
+        <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+        <button id="open-options" class="link-row" type="button"><svg class="icon" width="16" height="16"><use href="#i-gear" /></svg>Configuración</button>
+        <button id="record-recipe" class="link-row" type="button"><svg class="icon" width="16" height="16"><use href="#i-rec" /></svg>Grabar recorrido nuevo (otros sistemas)</button>
+      </details>
     </main>
     <script src="./index.js"></script>
   </body>

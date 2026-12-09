@@ -5,7 +5,7 @@ export interface CronosDeviceSession {
   expiresAt: number;
   deviceId: string;
   environment: CronosEnvironment;
-  /** URL /exec del relay de Apps Script; si falta, Hekate habla directo con el backend. */
+  /** URL /exec del relay de Apps Script; si falta, EchoMD habla directo con el backend. */
   relayUrl?: string;
 }
 

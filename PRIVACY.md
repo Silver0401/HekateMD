@@ -1,14 +1,14 @@
-# Política de privacidad de HEKATE
+# Política de privacidad de EchoMD
 
 **Última actualización:** 25 de octubre de 2026
 
-HEKATE es una extensión local para Google Chrome que ayuda a transferir datos desde aplicaciones clínicas autorizadas hacia formularios abiertos por el usuario. HEKATE rellena campos y, al reproducir un recorrido que el propio usuario grabó, repite sus clics, incluidos los botones de guardar de cada sección. Si un paso falla, se detiene y pregunta al usuario.
+EchoMD es una extensión local para Google Chrome que ayuda a transferir datos desde aplicaciones clínicas autorizadas hacia formularios abiertos por el usuario. EchoMD rellena campos y, al reproducir un recorrido que el propio usuario grabó, repite sus clics, incluidos los botones de guardar de cada sección. Si un paso falla, se detiene y pregunta al usuario.
 
 ## Datos que procesa
 
-Durante una acción de llenado, HEKATE recibe los datos que la aplicación autorizada envía para completar el formulario. Estos datos pueden incluir información de identificación, contacto y atención clínica. El procesamiento ocurre exclusivamente en el navegador del usuario y solo durante la operación solicitada.
+Durante una acción de llenado, EchoMD recibe los datos que la aplicación autorizada envía para completar el formulario. Estos datos pueden incluir información de identificación, contacto y atención clínica. El procesamiento ocurre exclusivamente en el navegador del usuario y solo durante la operación solicitada.
 
-HEKATE guarda localmente:
+EchoMD guarda localmente:
 
 - Tokens manuales y su fecha de expiración.
 - El token temporal de dispositivo emitido por Cronos, su vencimiento y el entorno seleccionado.
@@ -21,7 +21,7 @@ Los conectores y reportes no contienen los valores enviados al formulario. Duran
 
 ## Uso y transmisión
 
-HEKATE consulta el backend oficial de Cronos, directamente o a través de una aplicación web de Google Apps Script controlada por el titular de Cronos que solo reenvía la solicitud sin almacenarla, cuando el usuario abre su vista clínica para listar sus pacientes, recetas y la nota de evolución más reciente. Usa esos datos únicamente para mostrarlos, imprimir una receta o rellenar el formulario que el usuario tiene abierto. No vende, comparte, analiza ni utiliza los datos con fines publicitarios. No transmite métricas ni telemetría a terceros.
+EchoMD consulta el backend oficial de Cronos, directamente o a través de una aplicación web de Google Apps Script controlada por el titular de Cronos que solo reenvía la solicitud sin almacenarla, cuando el usuario abre su vista clínica para listar sus pacientes, recetas y la nota de evolución más reciente. Usa esos datos únicamente para mostrarlos, imprimir una receta o rellenar el formulario que el usuario tiene abierto. No vende, comparte, analiza ni utiliza los datos con fines publicitarios. No transmite métricas ni telemetría a terceros.
 
 Los datos clínicos consultados permanecen en memoria y en el DOM de la vista clínica; no se escriben en `chrome.storage`, archivos ni registros y se descartan al cerrar la página.
 
@@ -34,15 +34,15 @@ La extensión no incorpora servicios analíticos, publicidad, seguimiento ni có
 - `scripting`: inyecta el código local de llenado en esa pestaña.
 - Permisos de host explícitos: habilitan únicamente el backend oficial de Cronos, el relay de Google Apps Script (`script.google.com` y `script.googleusercontent.com`), su variante local de desarrollo y conectores estáticos declarados.
 
-HEKATE no solicita `<all_urls>` ni acceso general al historial de navegación.
+EchoMD no solicita `<all_urls>` ni acceso general al historial de navegación.
 
 ## Control y eliminación
 
-El usuario puede exportar, importar o borrar recetas, y borrar conectores aprendidos y tokens desde la página de opciones de HEKATE. También puede eliminar todos los datos locales desinstalando la extensión desde Chrome.
+El usuario puede exportar, importar o borrar recetas, y borrar conectores aprendidos y tokens desde la página de opciones de EchoMD. También puede eliminar todos los datos locales desinstalando la extensión desde Chrome.
 
 ## Seguridad
 
-HEKATE limita los emisores web mediante `externally_connectable`, valida el origen, contrato y token de cada petición, y evita escribir datos clínicos o tokens en registros. El usuario debe revisar siempre los campos rellenados y guardar manualmente en el portal externo.
+EchoMD limita los emisores web mediante `externally_connectable`, valida el origen, contrato y token de cada petición, y evita escribir datos clínicos o tokens en registros. El usuario debe revisar siempre los campos rellenados y guardar manualmente en el portal externo.
 
 ## Cambios
 
@@ -50,4 +50,4 @@ Las actualizaciones relevantes de esta política se publicarán junto con una nu
 
 ## Contacto
 
-Para dudas sobre privacidad o solicitudes relacionadas con HEKATE, utiliza el canal de soporte indicado en su ficha privada o unlisted de Chrome Web Store.
+Para dudas sobre privacidad o solicitudes relacionadas con EchoMD, utiliza el canal de soporte indicado en su ficha privada o unlisted de Chrome Web Store.

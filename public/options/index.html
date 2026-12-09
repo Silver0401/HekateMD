@@ -3,36 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Configuración de HEKATE</title>
+    <title>Configuración de EchoMD</title>
     <link rel="stylesheet" href="./index.css" />
   </head>
   <body class="options">
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6" /></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></symbol>
+    </svg>
     <main>
       <header class="page-header">
-        <span class="mark" aria-hidden="true">H</span>
+        <img class="logo" src="../icons/echomd.svg" alt="" width="44" height="44" />
         <div>
-          <h1>Aplicaciones autorizadas</h1>
-          <p>Registra un token y su vencimiento para cada sistema origen.</p>
+          <h1>Configuración de EchoMD</h1>
+          <p>Vincula Cronos y revisa tus recorridos.</p>
         </div>
       </header>
 
-      <div id="apps" class="app-list"></div>
-      <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+      <!--
+        Ocultas desde 0.5.0 (todavía sin uso): tokens de aplicaciones (Cronos, Temis, Hermes),
+        conectores aprendidos y Flujo SOM armado a mano. Para reactivarlas, descomentar este bloque
+        y el código marcado en src/options/index.ts.
 
-      <section class="connector-settings" aria-labelledby="cronos-link-title">
-        <div class="section-heading">
-          <div><h2 id="cronos-link-title">Vincular pacientes de Cronos</h2><p>Usa el código temporal generado en Mi cuenta. La contraseña nunca entra a HEKATE.</p></div>
-          <span id="cronos-link-status" class="indicator">Sin vincular</span>
-        </div>
-        <form id="cronos-link-form" class="link-form">
-          <label>Código de 8 caracteres<input name="code" minlength="8" maxlength="8" pattern="[A-Za-z0-9]{8}" autocomplete="one-time-code" required /></label>
-          <label>Nombre de esta PC<input name="name" maxlength="80" value="PC del consultorio" required /></label>
-          <label>Conexión<select name="transport"><option value="apps-script" selected>Apps Script de Google (recomendado)</option><option value="direct">Directo al backend</option></select></label>
-          <label>URL del Apps Script<input name="relayUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" /></label>
-          <label>Backend (solo conexión directa)<select name="environment"><option value="development" selected>Cronos desarrollo (dev)</option><option value="production">Cronos producción</option><option value="local">Localhost:3030 (desarrollo)</option></select></label>
-          <div class="actions"><button class="primary" type="submit">Vincular</button><button id="unlink-cronos" class="text-button" type="button">Olvidar en esta PC</button></div>
-        </form>
-      </section>
+      <div id="apps" class="app-list"></div>
 
       <section class="connector-settings" aria-labelledby="connectors-title">
         <div class="section-heading">
@@ -48,33 +41,59 @@
         <div id="connectors" class="connector-list"></div>
       </section>
 
-      <section class="connector-settings" aria-labelledby="recipes-title">
-        <div class="section-heading">
-          <div><h2 id="recipes-title">Recorridos grabados</h2><p>Escenarios versionados por portal y ruta, sin datos del paciente.</p></div>
-          <div class="connector-tools">
-            <button id="export-recipes" class="secondary" type="button">Exportar JSON</button>
-            <label class="file-button">Importar JSON<input id="import-recipes" type="file" accept="application/json,.json" /></label>
-          </div>
-        </div>
-        <div id="recipes" class="connector-list"></div>
-      </section>
-
       <section class="connector-settings" aria-labelledby="flow-title">
         <div class="section-heading">
-          <div><h2 id="flow-title">Flujo SOM</h2><p>Busca al paciente en SOM y elige solo: con monedero → Subsecuente; no registrado o con monedero obligatorio → Paciente nuevo; «Permitir sin MDA» → te deja resolverlo y sigue en la consulta. Todo el flujo guarda solo (3 s para detener).</p></div>
+          <div><h2 id="flow-title">Flujo SOM</h2><p>Recorridos Buscar, Paciente nuevo y Subsecuente.</p></div>
         </div>
         <form id="flow-form" class="flow-form">
-          <label>1 · Buscar (desde el menú hasta la lupa)<select id="flow-buscar"></select></label>
-          <label>2 · Paciente nuevo (desde el botón Nuevo hasta guardar la consulta)<select id="flow-nuevo"></select></label>
-          <label>3 · Subsecuente (desde el clic en ConsultaMedica de la tarjeta)<select id="flow-subsecuente"></select></label>
+          <label>1 · Buscar<select id="flow-buscar"></select></label>
+          <label>2 · Paciente nuevo<select id="flow-nuevo"></select></label>
+          <label>3 · Subsecuente<select id="flow-subsecuente"></select></label>
           <div class="connector-tools"><button class="primary" type="submit">Guardar flujo</button><button id="flow-clear" class="secondary" type="button">Quitar flujo</button></div>
         </form>
       </section>
+      -->
 
-      <aside class="security-note">
-        <h2>Seguridad local</h2>
-        <p>Los tokens permanecen en el almacenamiento local de la extensión. HEKATE consulta datos a Cronos (a través del Apps Script o directo al backend) solo cuando abres la vista clínica; no guarda pacientes, notas ni recetas.</p>
-      </aside>
+      <section class="card-section" aria-labelledby="cronos-link-title">
+        <div class="section-title">
+          <h2 id="cronos-link-title">1 · Vincular con Cronos</h2>
+          <span id="cronos-link-status" class="indicator">Sin vincular</span>
+        </div>
+        <p>Genera el código en Cronos › Mi cuenta. Tu contraseña nunca entra a EchoMD.</p>
+        <form id="cronos-link-form" class="link-form">
+          <div class="form-grid">
+            <label>Código de 8 caracteres<input class="code-input" name="code" minlength="8" maxlength="8" pattern="[A-Za-z0-9]{8}" autocomplete="one-time-code" placeholder="ABCD1234" required /></label>
+            <label>Nombre de esta PC<input name="name" maxlength="80" value="PC del consultorio" required /></label>
+          </div>
+          <div class="actions">
+            <button class="primary" type="submit">Vincular</button>
+            <button id="advanced-toggle" class="advanced-toggle" type="button" aria-expanded="false" aria-controls="advanced">Opciones avanzadas <svg class="icon" width="14" height="14"><use href="#i-chev" /></svg></button>
+            <button id="unlink-cronos" class="text-button" type="button">Olvidar en esta PC</button>
+          </div>
+          <div id="advanced" class="advanced" hidden>
+            <label>Conexión<select name="transport"><option value="apps-script" selected>Apps Script de Google (recomendado)</option><option value="direct">Directo al backend</option></select></label>
+            <label>Backend (solo conexión directa)<select name="environment"><option value="development" selected>Cronos desarrollo (dev)</option><option value="production">Cronos producción</option><option value="local">Localhost:3030 (desarrollo)</option></select></label>
+            <label class="wide">URL del Apps Script<input name="relayUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" /></label>
+          </div>
+        </form>
+        <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card-section" aria-labelledby="recipes-title">
+        <div class="section-title"><h2 id="recipes-title">2 · Recorridos</h2></div>
+        <p>EchoMD ya trae los de Farmacias del Ahorro. Graba uno nuevo solo para otro sistema: ícono de EchoMD › Versión y estado › Grabar recorrido nuevo.</p>
+        <h3 class="group-title"><svg class="icon" width="14" height="14"><use href="#i-lock" /></svg>Incluidos · Farmacias del Ahorro (SOM)</h3>
+        <ul id="builtin-recipes" class="recipe-list"></ul>
+        <h3 class="group-title plain">Grabados por ti</h3>
+        <div id="recipes" class="recipe-list"></div>
+        <div class="actions">
+          <button id="export-recipes" class="secondary" type="button">Exportar JSON</button>
+          <label class="file-button">Importar JSON<input id="import-recipes" type="file" accept="application/json,.json" /></label>
+          <span id="recipes-feedback" class="feedback inline" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <p class="footnote">EchoMD consulta Cronos solo cuando abres tus pacientes. No guarda pacientes, notas ni recetas en esta PC.</p>
     </main>
     <script src="./index.js"></script>
   </body>

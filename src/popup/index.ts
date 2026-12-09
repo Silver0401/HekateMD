@@ -1,132 +1,82 @@
 import "../ui.css";
-import type { AuthStatus, InternalMessage, LastFillResult } from "../shared/internal";
-import type { RouterResponse } from "../shared/protocol";
-import { listRecipes } from "../recipes/store";
+import type { InternalMessage, LastFillResult } from "../shared/internal";
+import { getCronosSession } from "../cronos/session-store";
 
-const indicator = document.querySelector<HTMLSpanElement>("#status-indicator")!;
-const message = document.querySelector<HTMLParagraphElement>("#status-message")!;
-const demoButton = document.querySelector<HTMLButtonElement>("#run-demo")!;
-const learnButton = document.querySelector<HTMLButtonElement>("#learn-form")!;
-const diagnosticButton = document.querySelector<HTMLButtonElement>("#capture-diagnostic")!;
-const report = document.querySelector<HTMLElement>("#fill-report")!;
-const results = document.querySelector<HTMLUListElement>("#field-results")!;
-const undoButton = document.querySelector<HTMLButtonElement>("#undo-fill")!;
-const clinicButton = document.querySelector<HTMLButtonElement>("#open-clinic")!;
-const recordButton = document.querySelector<HTMLButtonElement>("#record-recipe")!;
-const replayButton = document.querySelector<HTMLButtonElement>("#replay-recipe")!;
-const recipeSelect = document.querySelector<HTMLSelectElement>("#recipe-select")!;
-const portalSection = document.querySelector<HTMLElement>("#portal-access")!;
-const portalIndicator = document.querySelector<HTMLSpanElement>("#portal-indicator")!;
-const portalMessage = document.querySelector<HTMLParagraphElement>("#portal-message")!;
-const enablePortalButton = document.querySelector<HTMLButtonElement>("#enable-portal")!;
+/**
+ * Popup de EchoMD en pasos: 1) habilitar el sitio, 2) ver pacientes. Mientras hay un registro
+ * o una grabación en la pestaña, muestra su avance. Versión, estado, último llenado,
+ * Configuración y «Grabar recorrido» van escondidos en «Versión y estado».
+ */
+
+const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+
+const steps = {
+  enable: $("#step-enable"),
+  patients: $("#step-patients"),
+  running: $("#step-running"),
+  blocked: $("#step-blocked"),
+  recording: $("#step-recording")
+};
+const indicator = $<HTMLSpanElement>("#status-indicator");
+const statusMessage = $<HTMLParagraphElement>("#status-message");
+const reloadWarning = $<HTMLParagraphElement>("#reload-warning");
+const results = $<HTMLUListElement>("#field-results");
+const undoButton = $<HTMLButtonElement>("#undo-fill");
 let activeTab: chrome.tabs.Tab | undefined;
-let recordingActive = false;
-let replayActive = false;
 
 declare const __HEKATE_BUILD__: string;
-document.querySelector("#hekate-version")!.textContent = `v${chrome.runtime.getManifest().version} · ${__HEKATE_BUILD__}`;
+$("#hekate-version").textContent = `${chrome.runtime.getManifest().version} · ${__HEKATE_BUILD__}`;
 void refreshStatus();
-void renderRecipes();
-void send({ type: "portal:sync" }).finally(() => void renderSession());
+void renderCronos();
+void send({ type: "portal:sync" }).finally(() => void render());
 
-demoButton.addEventListener("click", async () => {
-  setBusy(true);
-  message.textContent = "Abriendo y preparando el formulario demo...";
-  const response = (await send({ type: "demo:run" })) as RouterResponse;
-
-  if (response.ok) {
-    setState("Listo", response.data.action === "fill" ? `Se rellenaron ${response.data.fieldsFilled} campos en la demostración.` : "Demostración completada.", "success");
-  } else {
-    setState("Atención", response.error.message, "error");
-  }
-  setBusy(false);
-});
-
-learnButton.addEventListener("click", async () => {
-  setBusy(true);
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error("Abre primero el formulario web que quieres aprender.");
-    let response: { ok: boolean; message: string };
-    try {
-      response = await chrome.tabs.sendMessage(tab.id, { type: "learner:start" });
-    } catch {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/index.js"] });
-      response = await chrome.tabs.sendMessage(tab.id, { type: "learner:start" });
-    }
-    if (!response.ok) throw new Error(response.message);
-    setState("Aprendiendo", "Selecciona una clave y haz clic en cada campo de la página.", "success");
-  } catch (error) {
-    setState("Atención", error instanceof Error ? error.message : "No fue posible activar el modo aprender.", "error");
-  }
-  setBusy(false);
-});
-
-recordButton.addEventListener("click", async () => {
-  setBusy(true);
-  try {
-    const tab = await requireHttpTab("Abre primero el portal que quieres grabar.");
-    const response = await send({ type: recordingActive ? "rec:resume" : "rec:start", tabId: tab.id! }) as { ok: boolean; message: string };
-    if (!response?.ok) throw new Error(response?.message ?? "No fue posible grabar.");
-    setState("Grabando", "Completa el recorrido con el paciente de prueba y termina desde el panel de HEKATE.", "success");
-    window.close();
-  } catch (error) {
-    setState("Atención", error instanceof Error ? error.message : "No fue posible grabar.", "error");
-  }
-  setBusy(false);
-});
-
-replayButton.addEventListener("click", async () => {
-  setBusy(true);
-  try {
-    const tab = await requireHttpTab("Abre primero el portal.");
-    const response = await send(replayActive ? { type: "replay:resume", tabId: tab.id! } : { type: "replay:start", recipeId: recipeSelect.value, tabId: tab.id! }) as { ok: boolean; message?: string; data?: { status?: string; fieldsFilled: number } };
-    if (!response?.ok) throw new Error(response?.message ?? "No fue posible reproducir.");
-    setState("Reproduciendo", replayMessage(response.data?.status, response.data?.fieldsFilled ?? 0), "success");
-  } catch (error) {
-    setState("Atención", error instanceof Error ? error.message : "No fue posible reproducir.", "error");
-  }
-  setBusy(false);
-});
-
-enablePortalButton.addEventListener("click", async () => {
+$("#enable-portal").addEventListener("click", async () => {
   const origin = tabOrigin(activeTab);
   if (!origin) return;
   // El diálogo de permiso puede cerrar el popup; el background sincroniza con permissions.onAdded.
   const granted = await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false);
   if (granted) await send({ type: "portal:sync" });
-  await renderSession();
+  await render();
 });
 
-diagnosticButton.addEventListener("click", async () => {
-  setBusy(true);
+$("#open-clinic").addEventListener("click", () => void openClinic());
+$("#skip-to-patients").addEventListener("click", () => void openClinic());
+$("#open-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
+
+$("#resume-replay").addEventListener("click", async () => {
+  if (activeTab?.id === undefined) return;
+  const response = await send({ type: "replay:resume", tabId: activeTab.id }) as { ok: boolean; message?: string };
+  setState(response?.ok ? "Operativo" : "Atención", response?.ok ? "EchoMD retomó el registro." : response?.message ?? "No fue posible continuar.", response?.ok ? "success" : "error");
+  await render();
+});
+
+// El aviso de fallo está abierto en la página: se resuelve ahí (nunca se lanza otra ejecución en paralelo).
+$("#go-portal").addEventListener("click", async () => {
+  if (activeTab?.id !== undefined) await chrome.tabs.update(activeTab.id, { active: true });
+  window.close();
+});
+
+const startRecording = async () => {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error("Abre primero el formulario web que quieres diagnosticar.");
-    let response: { ok: boolean; structure?: unknown };
-    try {
-      response = await chrome.tabs.sendMessage(tab.id, { type: "diagnostic:capture" });
-    } catch {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/index.js"] });
-      response = await chrome.tabs.sendMessage(tab.id, { type: "diagnostic:capture" });
-    }
-    if (!response.ok || !response.structure) throw new Error("No fue posible capturar la estructura del formulario.");
-    downloadDiagnostic(response.structure);
-    setState("Diagnóstico listo", "Se descargó la estructura de campos sin valores.", "success");
+    const tab = activeTab;
+    if (tab?.id === undefined || !tabOrigin(tab)) throw new Error("Abre primero el portal que quieres grabar.");
+    const recording = await send({ type: "rec:status", tabId: tab.id }) as { active?: boolean };
+    const response = await send({ type: recording?.active ? "rec:resume" : "rec:start", tabId: tab.id }) as { ok: boolean; message: string };
+    if (!response?.ok) throw new Error(response?.message ?? "No fue posible grabar.");
+    window.close();
   } catch (error) {
-    setState("Atención", error instanceof Error ? error.message : "No fue posible capturar el diagnóstico.", "error");
+    setState("Atención", error instanceof Error ? error.message : "No fue posible grabar.", "error");
   }
-  setBusy(false);
-});
-
-document.querySelector("#open-options")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
-clinicButton.addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("clinic/index.html") }));
+};
+$("#record-recipe").addEventListener("click", () => void startRecording());
+$("#resume-recording").addEventListener("click", () => void startRecording());
 
 undoButton.addEventListener("click", async () => {
   undoButton.disabled = true;
   const response = await send({ type: "fill:undo" }) as { ok: boolean; message?: string };
   if (response.ok) {
-    report.hidden = true;
+    $("#fill-report").hidden = true;
+    $("#report-label").hidden = true;
     setState("Restaurado", "Se restauraron los valores anteriores del formulario.", "success");
   } else {
     setState("Atención", response.message ?? "No fue posible deshacer el llenado.", "error");
@@ -134,15 +84,64 @@ undoButton.addEventListener("click", async () => {
   }
 });
 
+async function render(): Promise<void> {
+  [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const origin = tabOrigin(activeTab);
+  const tabId = activeTab?.id;
+  let show: keyof typeof steps = "patients";
+
+  if (origin && tabId !== undefined) {
+    const granted = await chrome.permissions.contains({ origins: [`${origin}/*`] }).catch(() => false);
+    const recording = await send({ type: "rec:status", tabId }) as { active?: boolean; count?: number };
+    const replay = await send({ type: "replay:status", tabId }) as ReplayStatus;
+    if (recording?.active) {
+      show = "recording";
+      $("#recording-detail").textContent = `${recording.count ?? 0} pasos grabados en ${new URL(origin).host}. Termina desde el panel de EchoMD en la página.`;
+    } else if (replay?.active && replay.blocked) {
+      show = "blocked";
+      $("#blocked-reason").textContent = replay.blocked;
+    } else if (replay?.active) {
+      show = "running";
+      renderProgress(replay);
+    } else if (!granted) {
+      show = "enable";
+      const url = new URL(activeTab!.url!);
+      $("#enable-host").textContent = url.host;
+      $("#enable-path").textContent = url.pathname.split("/").filter(Boolean)[0] ?? "";
+    } else {
+      $("#enabled-chip").hidden = false;
+      $("#enabled-host").textContent = `Habilitado en ${new URL(origin).host}`;
+    }
+  }
+  for (const [name, element] of Object.entries(steps)) element.hidden = name !== show;
+}
+
+interface ReplayStatus { active?: boolean; blocked?: string | null; next?: number; total?: number; name?: string; stage?: string | null }
+
+const STAGES: Record<string, string> = { buscar: "Buscando al paciente en el SOM", nuevo: "Paciente nuevo", subsecuente: "Subsecuente" };
+
+function renderProgress(replay: ReplayStatus): void {
+  const total = replay.total ?? 0;
+  const done = Math.min(replay.next ?? 0, total);
+  $("#running-detail").textContent = (replay.stage && STAGES[replay.stage]) || replay.name || "Recorrido grabado";
+  $("#running-count").textContent = total ? `Paso ${done} de ${total}` : "";
+  $("#running-fill").style.width = total ? `${Math.round((done / total) * 100)}%` : "0%";
+  const track = $("#running-track");
+  track.setAttribute("aria-valuemax", String(total));
+  track.setAttribute("aria-valuenow", String(done));
+}
+
 async function refreshStatus(): Promise<void> {
   try {
-    const response = (await send({ type: "router:status" })) as { ok: boolean; apps: AuthStatus[]; lastFill: LastFillResult | null; build?: string };
-    const configured = response.apps.filter((app) => app.configured).length;
+    const response = (await send({ type: "router:status" })) as { ok: boolean; lastFill: LastFillResult | null; build?: string };
     if (response.build !== __HEKATE_BUILD__) {
       // El popup se lee del disco al abrirse; el fondo y los scripts del portal solo al recargar la extensión.
-      setState("Recarga HEKATE", `La extensión corre una versión anterior (${response.build ?? "desconocida"}). Desactívala y actívala en la página de extensiones, y vuelve a abrir el portal.`, "error");
+      reloadWarning.hidden = false;
+      reloadWarning.innerHTML = "<b>Recarga EchoMD.</b> ";
+      reloadWarning.append(`La extensión corre una versión anterior (${response.build ?? "desconocida"}). Desactívala y actívala en la página de extensiones, y vuelve a abrir el portal.`);
+      setState("Recarga", "", "error");
     } else {
-      setState("Operativo", `${configured} de ${response.apps.length} aplicaciones tienen un token vigente.`, "success");
+      setState("Operativo", "", "success");
     }
     renderReport(response.lastFill);
   } catch {
@@ -150,10 +149,18 @@ async function refreshStatus(): Promise<void> {
   }
 }
 
+async function renderCronos(): Promise<void> {
+  const session = await getCronosSession().catch(() => null);
+  $("#cronos-status").textContent = session ? `Vigente hasta ${new Date(session.expiresAt).toLocaleDateString("es-MX")}` : "Sin vincular";
+}
+
 function renderReport(lastFill: LastFillResult | null): void {
-  report.hidden = !lastFill;
+  $("#fill-report").hidden = !lastFill;
+  $("#report-label").hidden = !lastFill;
   if (!lastFill) return;
   const labels = { filled: "Llenado", "not-found": "No encontrado", "invalid-value": "Valor inválido" } as const;
+  const filled = lastFill.fields.filter((field) => field.status === "filled").length;
+  $("#report-summary").textContent = `${filled} campos llenados · ${lastFill.fields.length - filled} con error`;
   results.replaceChildren(...lastFill.fields.map((field) => {
     const item = document.createElement("li");
     item.dataset.status = field.status;
@@ -163,51 +170,20 @@ function renderReport(lastFill: LastFillResult | null): void {
   undoButton.hidden = !lastFill.transactionId;
 }
 
+async function openClinic(): Promise<void> {
+  const url = chrome.runtime.getURL("clinic/index.html");
+  const [existing] = await chrome.tabs.query({ url });
+  if (existing?.id !== undefined) {
+    await chrome.tabs.update(existing.id, { active: true });
+    if (existing.windowId !== undefined) await chrome.windows.update(existing.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url });
+  }
+  window.close();
+}
+
 function send(payload: InternalMessage): Promise<unknown> {
   return chrome.runtime.sendMessage(payload);
-}
-
-function setBusy(busy: boolean): void {
-  demoButton.disabled = busy;
-  learnButton.disabled = busy;
-  diagnosticButton.disabled = busy;
-  clinicButton.disabled = busy;
-  undoButton.disabled = busy;
-  recordButton.disabled = busy;
-  replayButton.disabled = busy || (!recipeSelect.value && !replayActive);
-  demoButton.textContent = busy ? "Ejecutando..." : "Abrir y rellenar demo";
-}
-
-async function renderRecipes(): Promise<void> {
-  const recipes = await listRecipes();
-  recipeSelect.replaceChildren(...(recipes.length ? recipes.map((recipe) => {
-    const option = document.createElement("option");
-    option.value = recipe.id;
-    option.textContent = `${new URL(recipe.portal.origin).host} · ${recipe.name}`;
-    return option;
-  }) : [new Option("Sin recorridos guardados", "")]));
-  replayButton.disabled = !recipeSelect.value && !replayActive;
-}
-
-async function renderSession(): Promise<void> {
-  [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const origin = tabOrigin(activeTab);
-  if (!origin || activeTab?.id === undefined) return;
-  const granted = await chrome.permissions.contains({ origins: [`${origin}/*`] }).catch(() => false);
-  portalSection.hidden = false;
-  portalIndicator.textContent = granted ? "Activado" : "Sin activar";
-  portalIndicator.dataset.state = granted ? "success" : "error";
-  portalMessage.textContent = granted
-    ? `${origin}: HEKATE continúa solo en cada página del portal.`
-    : `${origin}: sin activar, tras cada recarga tendrás que abrir este popup y pulsar «Continuar».`;
-  enablePortalButton.hidden = granted;
-  const recording = await send({ type: "rec:status", tabId: activeTab.id }) as { active?: boolean; count?: number };
-  recordingActive = Boolean(recording?.active);
-  recordButton.textContent = recordingActive ? `Continuar grabación (${recording.count ?? 0} pasos)` : "Grabar recorrido";
-  const replay = await send({ type: "replay:status", tabId: activeTab.id }) as { active?: boolean };
-  replayActive = Boolean(replay?.active);
-  replayButton.textContent = replayActive ? "Continuar reproducción" : "Reproducir";
-  replayButton.disabled = !recipeSelect.value && !replayActive;
 }
 
 function tabOrigin(tab: chrome.tabs.Tab | undefined): string | null {
@@ -219,29 +195,8 @@ function tabOrigin(tab: chrome.tabs.Tab | undefined): string | null {
   }
 }
 
-async function requireHttpTab(message: string): Promise<chrome.tabs.Tab> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error(message);
-  return tab;
-}
-
-function replayMessage(status: string | undefined, filled: number): string {
-  if (status === "checkpoint") return `${filled} campos listos; HEKATE sigue en la pantalla siguiente.`;
-  if (status === "navigating") return "El portal cambió de página; HEKATE continúa allí.";
-  return `${filled} campos llenados; HEKATE terminó el recorrido. Revisa el portal.`;
-}
-
-function downloadDiagnostic(structure: unknown): void {
-  const blob = new Blob([`${JSON.stringify(structure, null, 2)}\n`], { type: "application/json" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = "hekate-form-structure.json";
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
-
 function setState(label: string, detail: string, state: "success" | "error"): void {
   indicator.textContent = label;
   indicator.dataset.state = state;
-  message.textContent = detail;
+  statusMessage.textContent = detail;
 }

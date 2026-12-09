@@ -1,7 +1,7 @@
 import { visibleText } from "./selectors";
 
 /**
- * Palabras de un botón que guarda o envía en el sistema destino. HEKATE nunca
+ * Palabras de un botón que guarda o envía en el sistema destino. EchoMD nunca
  * pulsa estos controles: al grabar se vuelven una pausa y al reproducir el
  * usuario los pulsa a mano. Se buscan en el texto visible, `alt` de imágenes,
  * `title` e id/name (WebForms: btnGuardar, imgGrabar, lnkGuardar).

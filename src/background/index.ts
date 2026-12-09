@@ -323,7 +323,7 @@ async function hello(tabId: number): Promise<HelloResponse> {
   }
   const clinic = await clinicPayload();
   if (!clinic || clinic.patientId !== state.patientId) {
-    return { replayBlocked: { message: "HEKATE pausó la reproducción: abre «Pacientes de Cronos» con el mismo paciente y pulsa «Continuar reproducción» en el popup." } };
+    return { replayBlocked: { message: "EchoMD pausó el registro: abre «Pacientes de Cronos» con el mismo paciente y pulsa «Continuar registro» en el ícono de EchoMD." } };
   }
   return { replay: { recipe, state, payload: clinic.payload } };
 }
@@ -356,7 +356,7 @@ async function startReplay(recipeId: string, payload?: Record<string, unknown>, 
   if (!recipe) return { ok: false, message: "No se encontró el recorrido." };
   const tab = tabId === undefined ? await findRecipeTab(recipe) : await chrome.tabs.get(tabId);
   if (!tab?.id || !tab.url || !recipeMatchesUrl(recipe, new URL(tab.url))) {
-    return { ok: false, message: "Abre en el portal la pantalla donde empieza el recorrido. Si el portal no está activado, abre también el popup de HEKATE sobre esa pestaña." };
+    return { ok: false, message: "Abre en el portal la pantalla donde empieza el recorrido. Si el portal no está habilitado, pulsa «Habilitar para este sitio» en el ícono de EchoMD sobre esa pestaña." };
   }
   const data = payload && patientId ? { payload, patientId } : await clinicPayload();
   if (!data) return { ok: false, message: "Abre «Pacientes de Cronos» y selecciona al paciente antes de reproducir." };
@@ -373,8 +373,12 @@ async function startFlow(payload: Record<string, unknown>, patientId: string, ta
   if (!recipe || !(await getRecipe(flow.nuevoId)) || !(await getRecipe(flow.subsecuenteId))) {
     return { ok: false, message: "Falta alguno de los recorridos del flujo de Farmacias del Ahorro." };
   }
-  const tab = tabId === undefined ? (await recentWebTabs()).find((item) => isFlowTab(item, recipe)) : await chrome.tabs.get(tabId);
-  if (!tab?.id) return { ok: false, message: "Abre el SOM en otra pestaña y vuelve a intentar." };
+  // Solo en un origen que el usuario habilitó a mano («Habilitar para este sitio»): la ruta /SOM_Plus/ sola no basta.
+  const candidates = tabId === undefined ? (await recentWebTabs()).filter((item) => isFlowTab(item, recipe)) : [await chrome.tabs.get(tabId)];
+  if (!candidates.length) return { ok: false, message: "Abre el SOM en otra pestaña y vuelve a intentar." };
+  let tab: chrome.tabs.Tab | undefined;
+  for (const item of candidates) if (!tab && await originGranted(item.url)) tab = item;
+  if (!tab?.id) return { ok: false, message: "Habilita EchoMD en el SOM: abre el ícono de EchoMD en esa pestaña y pulsa «Habilitar para este sitio»." };
   const state: ReplayState = { recipeId: recipe.id, next: 0, patientId, review: {}, fields: {}, startedAt: Date.now(), flow: { stage: "buscar" } };
   await setSession(replayKey(tab.id), state);
   await chrome.tabs.update(tab.id, { active: true });
@@ -386,6 +390,17 @@ function isFlowTab(tab: chrome.tabs.Tab, buscar: Recipe): boolean {
   try {
     const url = new URL(tab.url ?? "");
     return isSomUrl(url) || url.origin === buscar.portal.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** ¿El usuario concedió este origen exacto («Habilitar para este sitio»)? */
+async function originGranted(url: string | undefined): Promise<boolean> {
+  try {
+    const { origin, protocol } = new URL(url ?? "");
+    if (!/^https?:$/.test(protocol)) return false;
+    return await chrome.permissions.contains({ origins: [`${origin}/*`] });
   } catch {
     return false;
   }
@@ -415,7 +430,7 @@ async function startAuto(payload: Record<string, unknown>, patientId: string): P
     const recipe = som ? null : await defaultRecipeForUrl(url);
     const connector = som || recipe ? null : connectors.find((item) => connectorMatchesUrl(item, url));
     if (!som && !recipe && !connector) continue;
-    if (!(await chrome.permissions.contains({ origins: [`${url.origin}/*`] }).catch(() => false))) {
+    if (!(await originGranted(tab.url))) {
       needsPermission ??= url.host;
       continue;
     }
@@ -501,7 +516,7 @@ async function dispatch(request: RouterRequest, preferredTabId?: number): Promis
   if (!target && !learned) return failure(request.requestId, "TARGET_NOT_FOUND", "No existe un conector para el destino solicitado.");
 
   const tab = preferredTabId === undefined ? (target ? await findTargetTab(target.hostPatterns) : await findLearnedTab(learned!)) : await chrome.tabs.get(preferredTabId);
-  if (!tab?.id) return failure(request.requestId, "TARGET_NOT_FOUND", learned ? "Abre la ruta aprendida, activa HEKATE en esa pestaña e inténtalo de nuevo." : "Abre el sistema destino en una pestaña e inténtalo de nuevo.");
+  if (!tab?.id) return failure(request.requestId, "TARGET_NOT_FOUND", learned ? "Abre la ruta aprendida, habilita EchoMD en esa pestaña e inténtalo de nuevo." : "Abre el sistema destino en una pestaña e inténtalo de nuevo.");
 
   const contentMessage = { type: "connector:fill", target: request.target, payload: request.payload, ...(learned ? { connector: learned } : {}) };
 

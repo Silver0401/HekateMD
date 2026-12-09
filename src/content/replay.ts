@@ -96,7 +96,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           const root = await waitForRoot(step, timeout);
           const target = await waitForTarget(step, root, undefined, timeout);
           await progress({ next: index + 1 });
-          // Todo checkpoint se pulsa solo, incluidos los Guardar: HEKATE es autónoma (orden de Ismael, 2026-12-01).
+          // Todo checkpoint se pulsa solo, incluidos los Guardar: EchoMD es autónoma (orden de Ismael, 2026-12-01).
           // Si la página recarga, la reproducción sigue en el paso siguiente; si fue el último, la página nueva cierra con la revisión.
           removeBanner();
           if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)))) {
@@ -237,13 +237,13 @@ function askMissing(step: RecipeStep): string | undefined {
   return answer?.trim() || undefined;
 }
 
-/** Paciente al que SOM exige monedero: la fecha a registrar la decide el usuario; HEKATE no la inventa. */
+/** Paciente al que SOM exige monedero: la fecha a registrar la decide el usuario; EchoMD no la inventa. */
 function askForcedDate(real: unknown): string | undefined {
   const iso = toIsoDate(real);
   const shown = iso ? iso.split("-").reverse().join("/") : "";
   const answer = window.prompt(
     "SOM ya tiene a este paciente y le exige el Monedero del Ahorro.\n" +
-    "Escribe la fecha de nacimiento que vas a registrar (DD/MM/AAAA). HEKATE usa exactamente lo que escribas.",
+    "Escribe la fecha de nacimiento que vas a registrar (DD/MM/AAAA). EchoMD usa exactamente lo que escribas.",
     shown
   );
   return answer === null || !answer.trim() ? undefined : answer.trim();
@@ -266,8 +266,8 @@ function waitBanner(label: string): () => void {
   host.id = "hekate-replay-wait";
   host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>HEKATE espera</h1><p></p></aside>`;
-  shadow.querySelector("p")!.textContent = `Resuelve lo pendiente en el portal. En cuanto aparezca «${label}», HEKATE sigue sola.`;
+  shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>EchoMD espera</h1><p></p></aside>`;
+  shadow.querySelector("p")!.textContent = `Resuelve lo pendiente en el portal. En cuanto aparezca «${label}», EchoMD sigue sola.`;
   document.documentElement.append(host);
   return () => host.remove();
 }
@@ -517,7 +517,7 @@ function showReview(recipe: Recipe, review: ReplayState["review"], aborted: bool
   const labels = { direct: "Cronos", derived: "Transform/fijo", missing: "Faltante/preguntar" };
   const items = recipe.steps.filter((step) => review[step.id]).map((step) => review[step.id]!);
   shadow.innerHTML = `${panelStyles()}<aside><h1>${aborted ? "Reproducción interrumpida" : "Recorrido terminado"}</h1><p data-final></p><ul></ul><button type="button">Cerrar revisión</button></aside>`;
-  shadow.querySelector("[data-final]")!.textContent = aborted ? "HEKATE se detuvo antes del final." : "HEKATE llenó y guardó cada sección. Revisa en el portal que todo haya quedado.";
+  shadow.querySelector("[data-final]")!.textContent = aborted ? "EchoMD se detuvo antes del final." : "EchoMD llenó y guardó cada sección. Revisa en el portal que todo haya quedado.";
   const list = shadow.querySelector("ul")!;
   for (const item of items) {
     const li = document.createElement("li");

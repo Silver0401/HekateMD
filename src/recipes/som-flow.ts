@@ -4,7 +4,7 @@
  *  - tarjeta sin avisos (tiene Monedero del Ahorro) → ConsultaMedica → «Subsecuente»
  *  - no aparece → «Paciente nuevo» con la fecha real de Cronos
  *  - solo «Es necesario registrar… Monedero» → «Paciente nuevo»; la fecha la decide el usuario
- *  - «Permitir sin MDA» → pausa: lo resuelve el usuario y HEKATE sigue en la consulta
+ *  - «Permitir sin MDA» → pausa: lo resuelve el usuario y EchoMD sigue en la consulta
  * Las decisiones son funciones puras para poder probarlas sin DOM.
  */
 
@@ -147,7 +147,7 @@ export function isSinMonederoStep(step: StepLike): boolean {
 
 /**
  * Último paso del tramo «Permitir sin Monedero» → teléfono ×2 → Enviar → Salir.
- * Con monedero válido HEKATE salta ese tramo completo. Si no encuentra «Salir»
+ * Con monedero válido EchoMD salta ese tramo completo. Si no encuentra «Salir»
  * en los pasos siguientes, solo salta el clic en el enlace.
  */
 export function sinMonederoEnd(steps: StepLike[], start: number): number {

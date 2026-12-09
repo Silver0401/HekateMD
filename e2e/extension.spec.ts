@@ -79,7 +79,12 @@ test("aprende, rellena sin enviar, reporta y deshace en formulario e iframe", as
 
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/popup/index.html`);
+  await expect(popup.locator("#step-patients")).toBeVisible();
+  await expect(popup.locator("#open-clinic")).toHaveText("Ver pacientes");
+  await expect(popup.locator("#status-details")).not.toHaveAttribute("open", "");
   await expect(popup.locator("#field-results li")).toHaveCount(7);
+  // Último llenado y Deshacer viven escondidos en «Versión y estado».
+  await popup.locator("#status-details summary").click();
   await popup.locator("#undo-fill").click();
   await expect(popup.locator("#status-indicator")).toHaveText("Restaurado");
   await popup.close();
@@ -184,10 +189,14 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await options.goto(`chrome-extension://${extensionId}/options/index.html`);
   await options.locator('#cronos-link-form [name="code"]').fill("HEKATE01");
   await options.locator('#cronos-link-form [name="name"]').fill("PC E2E");
+  // Conexión y backend están en «Opciones avanzadas», escondidas al inicio.
+  await expect(options.locator('#cronos-link-form [name="transport"]')).toBeHidden();
+  await options.locator("#advanced-toggle").click();
   await options.locator('#cronos-link-form [name="transport"]').selectOption("direct");
   await options.locator('#cronos-link-form [name="environment"]').selectOption("local");
   await options.locator("#cronos-link-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(options.locator("#cronos-link-status")).toContainText("Vigente");
+  await expect(options.locator("#builtin-recipes li")).toHaveCount(3);
   await options.close();
 
   await portal.goto("http://localhost:3000/portal/patient");
@@ -198,6 +207,9 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
   await expect(clinic.locator(".note-text")).toContainText("Evolución ficticia");
   await expect(clinic.locator(".prescription-card")).toHaveCount(1);
+  await expect(clinic.locator("#note-panel")).toBeHidden();
+  await clinic.locator("#note-toggle").click();
+  await expect(clinic.locator("#note-panel")).toBeVisible();
 
   await clinic.evaluate(() => {
     window.print = () => { window.__printCalled = true; };
@@ -206,7 +218,8 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   expect(await clinic.evaluate(() => window.__printCalled)).toBe(true);
   await expect(clinic.locator(".prescription-print")).toContainText("Medicamento ficticio");
 
-  await clinic.locator("#fill-form").click();
+  // «Registro Automático» encuentra el formulario aprendido de la pestaña del portal.
+  await clinic.locator("#auto-register").click();
   await expect(clinic.locator("#fill-feedback")).toContainText("campos rellenados");
   await expect(portal.locator("[name=givenName]")).toHaveValue("Ada");
   await expect(portal.locator("[name=familyName]")).toHaveValue("Prueba Local");
@@ -269,9 +282,9 @@ test("graba y reproduce un portal WebForms multipágina y guarda cada sección s
   await clinic.goto(`chrome-extension://${extensionId}/clinic/index.html`);
   await clinic.locator("#patients button").click();
   await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
-  await clinic.locator("#recipe-select").selectOption({ label: "localhost:3000 · SOM consulta E2E" });
-  await clinic.locator("#replay-recipe").click();
-  await expect(clinic.locator("#fill-feedback")).toContainText("HEKATE");
+  // «Registro Automático» encuentra el recorrido grabado para la ruta abierta en el portal.
+  await clinic.locator("#auto-register").click();
+  await expect(clinic.locator("#fill-feedback")).toContainText("EchoMD");
 
   // HEKATE llena, pulsa Guardar, sigue sola en la página siguiente y pulsa el Guardar final.
   await portal.waitForURL("**/legacy/fin.aspx");
@@ -417,6 +430,7 @@ test("vincula y consulta pacientes a través del relay estilo Apps Script", asyn
   await options.goto(`chrome-extension://${extensionId}/options/index.html`);
   await options.locator('#cronos-link-form [name="code"]').fill("HEKATE01");
   await options.locator('#cronos-link-form [name="name"]').fill("PC Relay");
+  await options.locator("#advanced-toggle").click();
   await options.locator('#cronos-link-form [name="transport"]').selectOption("apps-script");
   await options.locator('#cronos-link-form [name="relayUrl"]').fill("https://evil.example/macros/s/x/exec");
   await options.locator("#cronos-link-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
@@ -525,11 +539,10 @@ async function somMonedero(respuesta: "valido" | "rechazado", modo: "cliente" | 
 async function runSomFlow(som: Page, clinic: Page): Promise<void> {
   await som.goto(`${SOM}${SOM_PAGES}/Inicio.aspx`);
   await clinic.bringToFront();
-  await clinic.locator("#recipe-select").selectOption("flow:som");
-  await clinic.locator("#replay-recipe").click();
-  await expect(clinic.locator("#fill-feedback")).not.toHaveText("Reproduciendo recorrido en el portal…", { timeout: 30_000 });
+  await clinic.locator("#auto-register").click();
+  await expect(clinic.locator("#fill-feedback")).not.toHaveText("Buscando la pestaña del portal…", { timeout: 30_000 });
   const said = await clinic.locator("#fill-feedback").textContent();
-  if (!said?.includes("Flujo SOM en marcha")) { await som.screenshot({ path: "test-results/som-flow.png" }); throw new Error(`Flujo: ${said} · ${som.url()}`); }
+  if (!said?.includes("Registro en marcha en el SOM")) { await som.screenshot({ path: "test-results/som-flow.png" }); throw new Error(`Flujo: ${said} · ${som.url()}`); }
 }
 
 test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → alta con la fecha que elige el usuario", async () => {
@@ -542,7 +555,8 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
       const current = ((await chrome.storage.local.get("recipes")).recipes ?? []) as Array<{ id: string }>;
       await chrome.storage.local.set({
         recipes: [...current.filter((item) => !item.id.startsWith("e2e-")), ...recipes],
-        "flow:som": { buscarId: "e2e-buscar", nuevoId: "e2e-nuevo", subsecuenteId: "e2e-subsecuente" }
+        // Recorridos del HekateTester en lugar de los incluidos de Farmacias del Ahorro.
+        "flow:som:override": { buscarId: "e2e-buscar", nuevoId: "e2e-nuevo", subsecuenteId: "e2e-subsecuente" }
       });
     }, { recipes: SOM_RECIPES });
 

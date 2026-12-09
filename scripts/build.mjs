@@ -79,7 +79,7 @@ const build = await context({
 
 if (watch) {
   await build.watch();
-  console.info("HEKATE observa cambios TypeScript. Reinicia para copiar archivos estáticos.");
+  console.info("EchoMD observa cambios TypeScript. Reinicia para copiar archivos estáticos.");
 } else {
   await build.rebuild();
   await build.dispose();

@@ -1,14 +1,13 @@
 import "../ui.css";
 import "./styles.css";
 import { getCronosPatient, listCronosPatients, type HekatePatientDetail, type HekatePatientSummary } from "../cronos/client";
-import { listLearnedConnectors, toPublicConnector, type PublicLearnedConnector } from "../connectors/learned-store";
-import { listRecipes } from "../recipes/store";
-import { SOM_FLOW_ID, getSomFlow } from "../recipes/som-flow";
-import type { Recipe } from "../recipes/types";
+import { getCronosSession } from "../cronos/session-store";
+import { sexGroup } from "../recipes/options";
 
 const patientsElement = document.querySelector<HTMLUListElement>("#patients")!;
 const detailElement = document.querySelector<HTMLElement>("#detail")!;
 const statusElement = document.querySelector<HTMLParagraphElement>("#clinic-status")!;
+const countElement = document.querySelector<HTMLSpanElement>("#patients-count")!;
 const printArea = document.querySelector<HTMLElement>("#print-area")!;
 let patients: HekatePatientSummary[] = [];
 let detail: HekatePatientDetail | null = null;
@@ -29,15 +28,28 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 
 async function loadPatients(): Promise<void> {
   statusElement.textContent = "Consultando Cronos…";
+  countElement.textContent = "";
   patientsElement.replaceChildren();
   clearDetail();
+  if (!(await getCronosSession().catch(() => null))) {
+    statusElement.textContent = "";
+    showLinkPrompt();
+    return;
+  }
   try {
     patients = await listCronosPatients();
-    statusElement.textContent = patients.length ? `${patients.length} pacientes disponibles.` : "No hay pacientes recientes.";
+    statusElement.textContent = patients.length ? "" : "No hay pacientes recientes.";
+    countElement.textContent = patients.length ? `${patients.length} pacientes` : "";
     patientsElement.replaceChildren(...patients.map(patientButton));
   } catch (error) {
     statusElement.textContent = error instanceof Error ? error.message : "No fue posible consultar Cronos.";
   }
+}
+
+/** Sin sesión de Cronos en esta PC: el único paso posible es vincular. */
+function showLinkPrompt(): void {
+  detailElement.innerHTML = `<div class="empty-clinic"><div><span class="badge"><svg class="icon" width="26" height="26"><use href="#i-link" /></svg></span><h2>Vincula EchoMD con Cronos</h2><p>Necesitas un código de Cronos › Mi cuenta. Solo se hace una vez en esta PC.</p><button id="go-link" class="primary" type="button">Vincular con Cronos</button></div></div>`;
+  detailElement.querySelector("#go-link")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
 }
 
 function patientButton(patient: HekatePatientSummary): HTMLLIElement {
@@ -47,7 +59,7 @@ function patientButton(patient: HekatePatientSummary): HTMLLIElement {
   const name = document.createElement("strong");
   const meta = document.createElement("span");
   name.textContent = patient.fullName;
-  meta.textContent = [patient.luid, patient.birthDate].filter(Boolean).join(" · ");
+  meta.textContent = [displayDate(patient.birthDate), sexLabel(patient.sex)].filter(Boolean).join(" · ");
   button.append(name, meta);
   button.addEventListener("click", () => void loadDetail(patient.id, button));
   item.append(button);
@@ -57,43 +69,69 @@ function patientButton(patient: HekatePatientSummary): HTMLLIElement {
 async function loadDetail(id: string, button: HTMLButtonElement): Promise<void> {
   document.querySelectorAll(".patient-list button").forEach((item) => item.removeAttribute("aria-current"));
   button.setAttribute("aria-current", "true");
-  detailElement.innerHTML = '<div class="empty-clinic"><p>Cargando expediente…</p></div>';
+  detailElement.innerHTML = '<div class="empty-clinic"><div><p>Cargando expediente…</p></div></div>';
   try {
     detail = await getCronosPatient(id);
     await renderDetail(detail);
   } catch (error) {
     clearDetail();
-    detailElement.innerHTML = `<div class="empty-clinic"><h2>No disponible</h2><p>${escapeHtml(error instanceof Error ? error.message : "No fue posible abrir el expediente.")}</p></div>`;
+    detailElement.innerHTML = `<div class="empty-clinic"><div><h2>No disponible</h2><p>${escapeHtml(error instanceof Error ? error.message : "No fue posible abrir el expediente.")}</p></div></div>`;
   }
 }
 
 async function renderDetail(value: HekatePatientDetail): Promise<void> {
-  const connectors = (await listLearnedConnectors()).map(toPublicConnector);
-  const recipes = await listRecipes();
-  const flow = await getSomFlow();
+  const patient = value.patient;
+  const female = sexGroup(patient.sex) === "female";
+  const facts = [
+    ageFrom(patient.birthDate) ? `${ageFrom(patient.birthDate)} años` : "",
+    sexLabel(patient.sex),
+    displayDate(patient.birthDate),
+    patient.estadoCivil ?? "",
+    patient.phone ? `Tel. ${patient.phone}` : "Sin teléfono"
+  ].filter(Boolean);
   const diagnoses = value.latestNote?.diagnoses.map((diagnosis) =>
     diagnosis.cie ? `${diagnosis.name} (${diagnosis.cie})` : diagnosis.name
-  ).join(", ") ?? "Sin diagnósticos en la última nota";
+  ).join(", ") || "Sin diagnósticos en la última nota";
   detailElement.innerHTML = `
-    <header class="patient-heading">
-      <div><p>Paciente</p><h2>${escapeHtml(value.patient.fullName)}</h2><span>${escapeHtml(value.patient.luid)}</span></div>
-      <div><span>${escapeHtml(value.patient.birthDate || "Sin fecha")}</span><span>${escapeHtml(value.patient.sex || "Sin sexo")}</span></div>
-    </header>
-    <section class="clinical-card">
-      <div class="section-heading"><div><p>Última evolución</p><h3>${escapeHtml(diagnoses)}</h3></div>${fillControls(connectors, recipes, Boolean(flow))}</div>
-      <p class="note-text">${escapeHtml(value.latestNote?.text || "No hay nota de evolución disponible.")}</p>
+    <div class="detail-inner">
+      <header class="patient-heading">
+        <span class="eyebrow">Paciente</span>
+        <h2>${escapeHtml(patient.fullName)}</h2>
+        <div class="facts">${facts.map((fact) => `<span>${escapeHtml(fact)}</span>`).join("")}</div>
+      </header>
+      <button id="auto-register" class="auto-register" type="button">
+        <span class="title"><svg class="icon" width="24" height="24"><use href="#i-bolt" /></svg>Registro Automático</span>
+        <span class="sub">Busca en el SOM y ${female ? "la registra como paciente nueva" : "lo registra como paciente nuevo"} o subsecuente</span>
+      </button>
       <p id="fill-feedback" class="feedback" role="status" aria-live="polite"></p>
-    </section>
-    <section class="prescriptions" aria-labelledby="prescriptions-title">
-      <div><p>Tratamiento</p><h3 id="prescriptions-title">Recetas</h3></div>
-      <div id="prescription-list"></div>
-    </section>`;
+      <p class="tip"><svg class="icon" width="16" height="16"><use href="#i-info" /></svg>Ten el SOM abierto en otra pestaña y deja esta abierta. EchoMD se detiene en «Agregar medicamento».</p>
+      <div class="note-box">
+        <button id="note-toggle" class="note-toggle" type="button" aria-expanded="false" aria-controls="note-panel">
+          <span class="left"><svg class="icon accent" width="20" height="20"><use href="#i-doc" /></svg><span><strong id="note-toggle-label">Ver nota</strong><small>Nota y medicamentos de la última consulta</small></span></span>
+          <svg class="icon chev" width="18" height="18"><use href="#i-down" /></svg>
+        </button>
+        <div id="note-panel" hidden>
+          <section class="note-body clinical-card">
+            <span class="eyebrow">Nota${value.latestNote?.authoredAt ? ` · ${escapeHtml(formatDate(value.latestNote.authoredAt))}` : ""}</span>
+            <h3>${escapeHtml(diagnoses)}</h3>
+            <p class="note-text">${escapeHtml(value.latestNote?.text || "No hay nota de evolución disponible.")}</p>
+          </section>
+          <section class="meds prescriptions" aria-labelledby="prescriptions-title">
+            <h3 id="prescriptions-title">Medicamentos</h3>
+            <div id="prescription-list"></div>
+          </section>
+        </div>
+      </div>
+    </div>`;
 
-  const select = detailElement.querySelector<HTMLSelectElement>("#connector-select");
-  const fillButton = detailElement.querySelector<HTMLButtonElement>("#fill-form");
-  fillButton?.addEventListener("click", () => void fillPortal(select?.value ?? ""));
-  const recipeSelect = detailElement.querySelector<HTMLSelectElement>("#recipe-select");
-  detailElement.querySelector<HTMLButtonElement>("#replay-recipe")?.addEventListener("click", () => void replayPortal(recipeSelect?.value ?? ""));
+  detailElement.querySelector("#auto-register")!.addEventListener("click", () => void autoRegister());
+  const toggle = detailElement.querySelector<HTMLButtonElement>("#note-toggle")!;
+  toggle.addEventListener("click", () => {
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", String(open));
+    detailElement.querySelector<HTMLElement>("#note-panel")!.hidden = !open;
+    detailElement.querySelector("#note-toggle-label")!.textContent = open ? "Ocultar nota" : "Ver nota";
+  });
   const list = detailElement.querySelector<HTMLDivElement>("#prescription-list")!;
   if (!value.prescriptions.length) {
     list.innerHTML = '<p class="empty-state">No hay recetas registradas.</p>';
@@ -103,52 +141,52 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
     const article = document.createElement("article");
     article.className = "prescription-card";
     article.innerHTML = `
-      <div class="prescription-head"><div><strong>Receta ${index + 1}</strong><time>${formatDate(prescription.prescribedAt)}</time></div><button class="secondary" type="button">Imprimir</button></div>
-      <ol>${prescription.medications.map((drug) => `<li><strong>${escapeHtml(drug.name)}</strong>${drug.commercialName ? ` · ${escapeHtml(drug.commercialName)}` : ""}<span>${escapeHtml([drug.presentation, drug.dosage, drug.course].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>`;
+      <div class="prescription-head"><div><strong>Receta ${index + 1}</strong><time>${formatDate(prescription.prescribedAt)}</time></div><button class="text-button accent" type="button">Imprimir receta</button></div>
+      <ol>${prescription.medications.map((drug) => `<li><strong>${escapeHtml(drug.name)}${drug.commercialName ? ` · ${escapeHtml(drug.commercialName)}` : ""}</strong><span>${escapeHtml([drug.presentation, drug.dosage, drug.course].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>`;
     article.querySelector("button")!.addEventListener("click", () => printPrescription(value, prescription.id));
     return article;
   }));
 }
 
-function fillControls(connectors: PublicLearnedConnector[], recipes: Recipe[], flow: boolean): string {
-  if (!connectors.length && !recipes.length) return '<span class="no-connectors">Aprende o graba un formulario desde el popup</span>';
-  return `<div class="fill-controls">${connectors.length ? `<label>Formulario<select id="connector-select">${connectors.map((connector) => `<option value="${escapeHtml(connector.id)}">${escapeHtml(connector.name)} · ${escapeHtml(connector.host)}</option>`).join("")}</select></label><button id="fill-form" class="primary" type="button">Rellenar</button>` : ""}${recipes.length ? `<label>Portal y escenario<select id="recipe-select">${flow ? `<option value="${SOM_FLOW_ID}">Flujo SOM completo (buscar → nuevo o subsecuente)</option>` : ""}${recipes.map((recipe) => `<option value="${escapeHtml(recipe.id)}">${escapeHtml(new URL(recipe.portal.origin).host)} · ${escapeHtml(recipe.name)}</option>`).join("")}</select></label><button id="replay-recipe" class="primary" type="button">Reproducir</button>` : ""}</div>`;
-}
-
-async function fillPortal(target: string): Promise<void> {
-  if (!detail || !target) return;
+/** «Registro Automático»: el background elige la pestaña (SOM, recorrido grabado o formulario aprendido). */
+async function autoRegister(): Promise<void> {
+  if (!detail) return;
   const feedback = detailElement.querySelector<HTMLParagraphElement>("#fill-feedback")!;
-  feedback.textContent = "Rellenando portal…";
-  const response = await chrome.runtime.sendMessage({
-    type: "router:dispatch",
-    request: {
-      app: "cronos",
-      action: "fill",
-      target,
-      payload: patientPayload(detail)
-    }
-  });
-  feedback.textContent = response.ok
-    ? `${response.data.fieldsFilled} campos rellenados. Revisa el portal antes de guardar.`
-    : response.error?.message ?? "No fue posible rellenar el portal.";
-}
-
-async function replayPortal(recipeId: string): Promise<void> {
-  if (!detail || !recipeId) return;
-  const feedback = detailElement.querySelector<HTMLParagraphElement>("#fill-feedback")!;
-  feedback.textContent = "Reproduciendo recorrido en el portal…";
-  const response = recipeId === SOM_FLOW_ID
-    ? await chrome.runtime.sendMessage({ type: "flow:start", payload: patientPayload(detail), patientId: detail.patient.id })
-    : await chrome.runtime.sendMessage({ type: "replay:start", recipeId, payload: patientPayload(detail), patientId: detail.patient.id });
-  if (!response.ok) {
-    feedback.textContent = response.message ?? "No fue posible reproducir el recorrido.";
-    return;
+  const button = detailElement.querySelector<HTMLButtonElement>("#auto-register")!;
+  button.disabled = true;
+  feedback.dataset.state = "";
+  feedback.textContent = "Buscando la pestaña del portal…";
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "auto:start", payload: patientPayload(detail), patientId: detail.patient.id }) as AutoResponse;
+    feedback.dataset.state = response?.ok ? "success" : "error";
+    feedback.textContent = autoMessage(response);
+  } catch {
+    feedback.dataset.state = "error";
+    feedback.textContent = "No fue posible iniciar el registro.";
+  } finally {
+    button.disabled = false;
   }
-  feedback.textContent = recipeId === SOM_FLOW_ID
-    ? "Flujo SOM en marcha en el portal. Deja esta pestaña abierta."
-    : response.data.status === "checkpoint" || response.data.status === "navigating"
-    ? "HEKATE sigue sola en el portal, pantalla por pantalla. Deja esta pestaña abierta."
-    : `${response.data.fieldsFilled} campos llenados; HEKATE terminó el recorrido. Revisa el portal.`;
+}
+
+interface AutoResponse { ok?: boolean; kind?: "flow" | "recipe" | "form"; message?: string; data?: { status?: string; fieldsFilled?: number } }
+
+function autoMessage(response: AutoResponse | undefined): string {
+  if (!response?.ok) return response?.message ?? "No fue posible iniciar el registro.";
+  if (response.kind === "flow") return "Registro en marcha en el SOM. Sigue el avance en el ícono de EchoMD y deja esta pestaña abierta.";
+  if (response.kind === "form") return `${response.data?.fieldsFilled ?? 0} campos rellenados. Revisa el portal antes de guardar.`;
+  return response.data?.status === "checkpoint" || response.data?.status === "navigating"
+    ? "EchoMD sigue sola en el portal, pantalla por pantalla. Deja esta pestaña abierta."
+    : `${response.data?.fieldsFilled ?? 0} campos llenados; EchoMD terminó el recorrido. Revisa el portal.`;
+}
+
+function sexLabel(value: string): string {
+  const group = sexGroup(value);
+  return group === "female" ? "Femenino" : group === "male" ? "Masculino" : value;
+}
+
+function displayDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "";
 }
 
 function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
@@ -189,7 +227,7 @@ function printPrescription(value: HekatePatientDetail, prescriptionId: string): 
   if (!prescription) return;
   printArea.innerHTML = `
     <article class="prescription-print">
-      <header><div><p>RECETA MÉDICA</p><h1>${escapeHtml(value.doctor.name)}</h1><span>${value.doctor.cedula ? `Cédula ${escapeHtml(value.doctor.cedula)}` : ""}</span><span>${escapeHtml(value.doctor.institute ?? "")}</span></div><strong>HEKATE / CRONOS</strong></header>
+      <header><div><p>RECETA MÉDICA</p><h1>${escapeHtml(value.doctor.name)}</h1><span>${value.doctor.cedula ? `Cédula ${escapeHtml(value.doctor.cedula)}` : ""}</span><span>${escapeHtml(value.doctor.institute ?? "")}</span></div><strong>ECHOMD / CRONOS</strong></header>
       <section><p>Paciente</p><h2>${escapeHtml(value.patient.fullName)}</h2><span>${escapeHtml(value.patient.birthDate)}</span><time>${formatDate(prescription.prescribedAt)}</time></section>
       <ol>${prescription.medications.map((drug) => `<li><h3>${escapeHtml(drug.name)}${drug.commercialName ? ` · ${escapeHtml(drug.commercialName)}` : ""}</h3><p>${escapeHtml(drug.presentation)}</p><p>${escapeHtml(drug.dosage)}</p><p>${escapeHtml(drug.course)}</p></li>`).join("")}</ol>
       <footer><div>Firma del médico</div><p>Documento clínico confidencial. Verifique indicaciones y datos antes de usarlo.</p></footer>
@@ -205,7 +243,7 @@ function clearPrint(): void {
 
 function clearDetail(): void {
   detail = null;
-  detailElement.innerHTML = '<div class="empty-clinic"><h2>Selecciona un paciente</h2><p>Los datos se consultan al momento y no se guardan en la extensión.</p></div>';
+  detailElement.innerHTML = `<div class="empty-clinic"><div><span class="badge"><svg class="icon" width="26" height="26"><use href="#i-user" /></svg></span><h2>Elige un paciente</h2><p>Después pulsa «Registro Automático» y EchoMD lo registra en el SOM.</p></div></div>`;
 }
 
 function clearClinicalMemory(): void {
