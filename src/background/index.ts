@@ -375,7 +375,7 @@ async function startFlow(payload: Record<string, unknown>, patientId: string, ta
   }
   // Solo en un origen que el usuario habilitó a mano («Habilitar para este sitio»): la ruta /SOM_Plus/ sola no basta.
   const candidates = tabId === undefined ? (await recentWebTabs()).filter((item) => isFlowTab(item, recipe)) : [await chrome.tabs.get(tabId)];
-  if (!candidates.length) return { ok: false, message: "Abre el SOM en otra pestaña y vuelve a intentar." };
+  if (!candidates.length) return { ok: false, message: "Abre el SOM en otra pestaña. Si es la primera vez, pulsa «Habilitar para este sitio» en el ícono de EchoMD sobre esa pestaña y vuelve a intentar." };
   let tab: chrome.tabs.Tab | undefined;
   for (const item of candidates) if (!tab && await originGranted(item.url)) tab = item;
   if (!tab?.id) return { ok: false, message: "Habilita EchoMD en el SOM: abre el ícono de EchoMD en esa pestaña y pulsa «Habilitar para este sitio»." };
@@ -445,7 +445,8 @@ async function startAuto(payload: Record<string, unknown>, patientId: string): P
       : { ok: false, message: response.ok ? "No fue posible rellenar el formulario." : response.error.message };
   }
   if (needsPermission) return { ok: false, message: `Habilita EchoMD en ${needsPermission}: abre el ícono de EchoMD en esa pestaña y pulsa «Habilitar para este sitio».` };
-  return { ok: false, message: "Abre el SOM en otra pestaña y vuelve a intentar." };
+  // Sin permiso Chrome no deja ver la URL de la pestaña: no se puede distinguir «sin SOM» de «SOM sin habilitar».
+  return { ok: false, message: "Abre el SOM en otra pestaña. Si es la primera vez, pulsa «Habilitar para este sitio» en el ícono de EchoMD sobre esa pestaña y vuelve a intentar." };
 }
 
 async function resumeReplay(tabId: number): Promise<unknown> {
