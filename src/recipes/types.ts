@@ -17,11 +17,14 @@ export type TransformSpec =
   | { type: "date"; format: "YYYY-MM-DD" | "DD/MM/YYYY" }
   | { type: "uppercase" }
   | { type: "sex-map"; female: string; male: string; other: string }
-  | { type: "name-part"; part: "first" | "rest" };
+  | { type: "name-part"; part: "first" | "rest" }
+  /** Solo dígitos, los últimos 10 (quita +52, espacios y guiones). */
+  | { type: "phone-10" };
 
 export interface StepCondition {
   key: LearnableFieldKey;
-  operator: "equals" | "not-equals" | "exists";
+  /** `sex`: compara por grupo (Fem/Femenino/Mujer → "female"; Masc/Masculino/Hombre → "male"). */
+  operator: "equals" | "not-equals" | "exists" | "sex";
   value?: string | boolean;
 }
 
@@ -37,6 +40,10 @@ export interface RecipeStep {
   condition?: StepCondition;
   /** Campo que no acepta teclado: la fecha se elige en el calendario del portal (año → mes → día). */
   widget?: DateWidget;
+  /** Valor si Cronos no trae el dato o el combo no tiene una opción para él (p. ej. estado civil → «Desconocido»). */
+  fallback?: string;
+  /** Si Cronos no trae el dato, se pregunta en pantalla en vez de dejarlo vacío (p. ej. teléfono del SMS). */
+  askIfMissing?: boolean;
 }
 
 export interface DateWidget {

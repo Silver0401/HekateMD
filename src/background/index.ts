@@ -6,6 +6,7 @@ import type { InternalMessage } from "../shared/internal";
 import type { LastFillResult } from "../shared/internal";
 import type { FieldFillResult } from "../connectors/types";
 import { defaultRecipeForUrl, getRecipe, recipeMatchesUrl } from "../recipes/store";
+import { isSomUrl } from "../recipes/builtin-som";
 import { SESSION_TTL_MS, recordingKey, replayKey, type HelloResponse, type RecordingState, type ReplayState, type SegmentResult } from "../shared/session";
 import type { Recipe } from "../recipes/types";
 import { getSomFlow } from "../recipes/som-flow";
@@ -195,6 +196,8 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
       }
       case "flow:start":
         return startFlow(message.payload, message.patientId, message.tabId);
+      case "auto:start":
+        return startAuto(message.payload, message.patientId);
       case "replay:switch":
         if (senderTab === undefined) return { ok: false };
         return serial(async () => {
@@ -207,7 +210,9 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
         });
       case "replay:status": {
         const state = await getReplay(message.tabId);
-        return { ok: true, active: Boolean(state) };
+        if (!state) return { ok: true, active: false };
+        const recipe = await getRecipe(state.recipeId);
+        return { ok: true, active: true, blocked: state.blocked ?? null, next: state.next, total: recipe?.steps.length ?? 0, name: recipe?.name ?? "", stage: state.flow?.stage ?? null };
       }
       case "replay:progress":
         if (senderTab === undefined) return { ok: false };
@@ -217,6 +222,8 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
           if (message.next !== undefined) state.next = message.next;
           if (message.review) Object.assign(state.review, message.review);
           if (message.fields) Object.assign(state.fields, message.fields);
+          if (message.blocked === null) delete state.blocked;
+          else if (message.blocked !== undefined) state.blocked = message.blocked;
           await setSession(replayKey(senderTab), state);
           if (message.transactionId) await storeLastFill(senderTab, state, message.transactionId);
           return { ok: true };
@@ -362,20 +369,68 @@ async function startReplay(recipeId: string, payload?: Record<string, unknown>, 
 async function startFlow(payload: Record<string, unknown>, patientId: string, tabId?: number): Promise<unknown> {
   await syncPortalScriptsSerial();
   const flow = await getSomFlow();
-  if (!flow) return { ok: false, message: "Configura el Flujo SOM en Opciones (recorridos Buscar, Paciente nuevo y Subsecuente)." };
   const recipe = await getRecipe(flow.buscarId);
   if (!recipe || !(await getRecipe(flow.nuevoId)) || !(await getRecipe(flow.subsecuenteId))) {
-    return { ok: false, message: "Falta alguno de los recorridos del Flujo SOM. Revísalo en Opciones." };
+    return { ok: false, message: "Falta alguno de los recorridos del flujo de Farmacias del Ahorro." };
   }
-  const tabs = tabId === undefined ? await chrome.tabs.query({}) : [await chrome.tabs.get(tabId)];
-  const tab = tabs.find((item) => {
-    try { return Boolean(item.url && new URL(item.url).origin === recipe.portal.origin); } catch { return false; }
-  });
-  if (!tab?.id) return { ok: false, message: `Abre SOM (${recipe.portal.origin}) en una pestaña y vuelve a intentar.` };
+  const tab = tabId === undefined ? (await recentWebTabs()).find((item) => isFlowTab(item, recipe)) : await chrome.tabs.get(tabId);
+  if (!tab?.id) return { ok: false, message: "Abre el SOM en otra pestaña y vuelve a intentar." };
   const state: ReplayState = { recipeId: recipe.id, next: 0, patientId, review: {}, fields: {}, startedAt: Date.now(), flow: { stage: "buscar" } };
   await setSession(replayKey(tab.id), state);
   await chrome.tabs.update(tab.id, { active: true });
-  return runOnTab(tab.id, recipe, state, payload);
+  return { ...(await runOnTab(tab.id, recipe, state, payload) as object), kind: "flow" };
+}
+
+/** Pestaña del SOM: cualquier sucursal (ruta /SOM_Plus/) o el origen de un flujo de prueba. */
+function isFlowTab(tab: chrome.tabs.Tab, buscar: Recipe): boolean {
+  try {
+    const url = new URL(tab.url ?? "");
+    return isSomUrl(url) || url.origin === buscar.portal.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Pestañas http(s), la usada más recientemente primero (`lastAccessed` existe desde Chrome 121). */
+async function recentWebTabs(): Promise<chrome.tabs.Tab[]> {
+  const tabs = (await chrome.tabs.query({})).filter((tab) => /^https?:/.test(tab.url ?? ""));
+  const seen = (tab: chrome.tabs.Tab) => (tab as chrome.tabs.Tab & { lastAccessed?: number }).lastAccessed ?? (tab.active ? 1 : 0);
+  return tabs.sort((a, b) => seen(b) - seen(a) || (b.id ?? 0) - (a.id ?? 0));
+}
+
+/**
+ * «Registro Automático» desde Pacientes de Cronos. Recorre las pestañas habilitadas, de la más
+ * reciente a la más vieja: SOM → flujo de Farmacias del Ahorro; otra página con un recorrido
+ * grabado para esa ruta → ese recorrido; con un formulario aprendido → lo rellena.
+ */
+async function startAuto(payload: Record<string, unknown>, patientId: string): Promise<unknown> {
+  const flow = await getSomFlow();
+  const buscar = await getRecipe(flow.buscarId);
+  const connectors = await listLearnedConnectors();
+  let needsPermission: string | null = null;
+  for (const tab of await recentWebTabs()) {
+    if (tab.id === undefined) continue;
+    const url = new URL(tab.url!);
+    const som = Boolean(buscar && isFlowTab(tab, buscar));
+    const recipe = som ? null : await defaultRecipeForUrl(url);
+    const connector = som || recipe ? null : connectors.find((item) => connectorMatchesUrl(item, url));
+    if (!som && !recipe && !connector) continue;
+    if (!(await chrome.permissions.contains({ origins: [`${url.origin}/*`] }).catch(() => false))) {
+      needsPermission ??= url.host;
+      continue;
+    }
+    if (som) return startFlow(payload, patientId, tab.id);
+    if (recipe) {
+      await chrome.tabs.update(tab.id, { active: true });
+      return { ...(await startReplay(recipe.id, payload, patientId, tab.id) as object), kind: "recipe" };
+    }
+    const response = await dispatch({ version: PROTOCOL_VERSION, requestId: `auto-${Date.now()}`, app: "cronos", action: "fill", target: connector!.id, payload }, tab.id);
+    return response.ok && response.data.action === "fill"
+      ? { ok: true, kind: "form", data: { status: "done", fieldsFilled: response.data.fieldsFilled } }
+      : { ok: false, message: response.ok ? "No fue posible rellenar el formulario." : response.error.message };
+  }
+  if (needsPermission) return { ok: false, message: `Habilita EchoMD en ${needsPermission}: abre el ícono de EchoMD en esa pestaña y pulsa «Habilitar para este sitio».` };
+  return { ok: false, message: "Abre el SOM en otra pestaña y vuelve a intentar." };
 }
 
 async function resumeReplay(tabId: number): Promise<unknown> {
@@ -550,7 +605,10 @@ function isInternalMessage(value: unknown): value is InternalMessage {
     case "replay:resume": case "replay:status": case "rec:start": case "rec:resume": case "rec:status":
       return isTab(message.tabId);
     case "replay:progress":
-      return (message.next === undefined || isTab(message.next)) && (message.review === undefined || isObject(message.review)) && (message.fields === undefined || isObject(message.fields));
+      return (message.next === undefined || isTab(message.next)) && (message.review === undefined || isObject(message.review)) && (message.fields === undefined || isObject(message.fields))
+        && (message.blocked === undefined || message.blocked === null || (typeof message.blocked === "string" && message.blocked.length <= 500));
+    case "auto:start":
+      return isObject(message.payload) && typeof message.patientId === "string";
     case "replay:finish":
       return true;
     case "rec:upsert":

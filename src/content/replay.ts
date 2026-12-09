@@ -42,7 +42,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
   const fields: Record<string, FieldFillResult> = { ...state.fields };
   let filledHere = 0;
 
-  const progress = (message: { next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string }) =>
+  const progress = (message: { next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string; blocked?: string | null }) =>
     chrome.runtime.sendMessage({ type: "replay:progress", ...message }).catch(() => undefined);
   const record = async (step: RecipeStep, status: ReviewState, fill: FieldFillResult["status"]) => {
     review[step.id] = { label: step.label, state: status };
@@ -114,11 +114,19 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           continue;
         }
         if (step.action === "set" && step.source?.type === "patient" && valueFor(step, payload) === undefined) {
-          // Cronos no tiene ese dato para este paciente: se deja vacío, sin detener la reproducción.
-          await record(step, "missing", "not-found");
-          await progress({ next: index + 1 });
-          completed = true;
-          continue;
+          if (step.askIfMissing) {
+            // Dato indispensable (p. ej. teléfono del SMS): se pregunta una vez y lo reusa el paso de confirmación.
+            removeBanner();
+            const answer = askMissing(step);
+            if (answer) payload[step.source.key] = answer;
+          }
+          if (valueFor(step, payload) === undefined && step.fallback === undefined) {
+            // Cronos no tiene ese dato para este paciente: se deja vacío, sin detener la reproducción.
+            await record(step, "missing", "not-found");
+            await progress({ next: index + 1 });
+            completed = true;
+            continue;
+          }
         }
         const forcedDate = step.action === "set" && Boolean(flow?.forced) && step.source?.type === "patient" && step.source.key === "fechaNacimiento";
         const useWidget = widgetApplies(step);
@@ -153,10 +161,12 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           value = askValue(step, target);
           if (value === undefined) throw new Error("No se capturó un valor para esta ranura.");
         } else {
-          value = step.action === "set" ? valueFor(step, payload) : undefined;
+          value = step.action === "set" ? valueFor(step, payload) ?? step.fallback : undefined;
           if (step.action === "set" && value === undefined) throw new Error("No hay un valor disponible para esta ranura.");
           const root = await waitForRoot(step, timeout);
-          target = await waitForTarget(step, root, value, timeout);
+          target = await waitForTarget(step, root, value, timeout, step.fallback);
+          // Combo sin opción para el dato de Cronos (p. ej. estado civil «No aplica») → valor de respaldo.
+          if (step.fallback !== undefined && isTag(target, "SELECT") && !matchOption(Array.from((target as HTMLSelectElement).options), String(value))) value = step.fallback;
         }
         removeBanner();
         if (waitingFirst && flow) {
@@ -178,8 +188,10 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
       } catch (error) {
         removeBanner();
         if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
-        await progress({ next: index });
-        const choice = await showFailure(index, step, error instanceof Error ? error.message : "El paso falló.");
+        const reason = error instanceof Error ? error.message : "El paso falló.";
+        await progress({ next: index, blocked: `«${step.label}»: ${reason}` });
+        const choice = await showFailure(index, step, reason);
+        await progress({ blocked: null });
         if (choice === "abort") {
           await chrome.runtime.sendMessage({ type: "replay:finish", aborted: true }).catch(() => undefined);
           showReview(recipe, review, true);
@@ -218,6 +230,11 @@ function askValue(step: RecipeStep, target: HTMLElement): unknown {
   }
   const answer = window.prompt(`Valor para ${step.label}${hint}`);
   return answer === null || answer.trim() === "" ? undefined : applyTransforms(answer.trim(), step.transforms);
+}
+
+function askMissing(step: RecipeStep): string | undefined {
+  const answer = window.prompt(`Cronos no tiene «${step.label}» de este paciente. Escríbelo para que EchoMD continúe:`);
+  return answer?.trim() || undefined;
 }
 
 /** Paciente al que SOM exige monedero: la fecha a registrar la decide el usuario; HEKATE no la inventa. */
@@ -333,7 +350,7 @@ async function waitForRoot(step: RecipeStep, timeoutMs: number): Promise<Documen
   }, document, timeoutMs, "No apareció el iframe del paso.");
 }
 
-async function waitForTarget(step: RecipeStep, root: Document, value: unknown, timeoutMs: number): Promise<HTMLElement> {
+async function waitForTarget(step: RecipeStep, root: Document, value: unknown, timeoutMs: number, fallback?: string): Promise<HTMLElement> {
   let hiddenSince = 0;
   return waitFor(() => {
     const target = resolveTarget(step.selectors, root);
@@ -344,7 +361,10 @@ async function waitForTarget(step: RecipeStep, root: Document, value: unknown, t
       hiddenSince ||= Date.now();
       return Date.now() - hiddenSince > 2_500 ? target : null;
     }
-    if (step.action === "set" && isTag(target, "SELECT") && !matchOption(Array.from((target as HTMLSelectElement).options), String(value))) return null;
+    if (step.action === "set" && isTag(target, "SELECT")) {
+      const options = Array.from((target as HTMLSelectElement).options);
+      if (!matchOption(options, String(value)) && !(fallback !== undefined && matchOption(options, fallback))) return null;
+    }
     return target;
   }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.").catch(() => {
     const found = resolveTarget(step.selectors, root);

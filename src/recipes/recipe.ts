@@ -12,6 +12,7 @@ export const defaultTransform: Transform = {
       if (group === "male") return spec.male;
       return spec.other;
     }
+    if (spec.type === "phone-10") return String(value).replace(/\D/g, "").slice(-10);
     if (spec.type === "name-part") {
       const parts = String(value).trim().split(/\s+/);
       return spec.part === "first" ? (parts[0] ?? "") : parts.slice(1).join(" ");
@@ -33,6 +34,7 @@ export function conditionMatches(condition: StepCondition | undefined, payload: 
   if (!condition) return true;
   const current = payload[condition.key];
   if (condition.operator === "exists") return current !== undefined && current !== null && current !== "";
+  if (condition.operator === "sex") return sexGroup(String(current ?? "")) === condition.value;
   const equal = String(current ?? "") === String(condition.value ?? "");
   return condition.operator === "equals" ? equal : !equal;
 }
@@ -56,11 +58,13 @@ function isStep(value: unknown): boolean {
   if (value.source.type === "patient" && !isLearnableFieldKey(value.source.key)) return false;
   if (value.source.type === "fixed" && !["string", "boolean"].includes(typeof value.source.value)) return false;
   if (value.transforms !== undefined && (!Array.isArray(value.transforms) || !value.transforms.every(isTransform))) return false;
+  if (value.fallback !== undefined && typeof value.fallback !== "string") return false;
+  if (value.askIfMissing !== undefined && typeof value.askIfMissing !== "boolean") return false;
   return value.condition === undefined || isCondition(value.condition);
 }
 
 function isTransform(value: unknown): boolean {
-  if (!record(value) || !["date", "uppercase", "sex-map", "name-part"].includes(String(value.type))) return false;
+  if (!record(value) || !["date", "uppercase", "sex-map", "name-part", "phone-10"].includes(String(value.type))) return false;
   if (value.type === "date") return ["YYYY-MM-DD", "DD/MM/YYYY"].includes(String(value.format));
   if (value.type === "name-part") return ["first", "rest"].includes(String(value.part));
   if (value.type === "sex-map") return [value.female, value.male, value.other].every((item) => typeof item === "string");
@@ -68,7 +72,9 @@ function isTransform(value: unknown): boolean {
 }
 
 function isCondition(value: unknown): boolean {
-  return record(value) && isLearnableFieldKey(value.key) && ["equals", "not-equals", "exists"].includes(String(value.operator));
+  if (!record(value) || !isLearnableFieldKey(value.key)) return false;
+  if (value.operator === "sex") return value.value === "female" || value.value === "male";
+  return ["equals", "not-equals", "exists"].includes(String(value.operator));
 }
 
 function selectors(value: unknown): value is SelectorRef[] {

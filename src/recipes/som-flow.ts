@@ -8,13 +8,20 @@
  * Las decisiones son funciones puras para poder probarlas sin DOM.
  */
 
+import { BUILTIN_SOM_FLOW } from "./builtin-som";
+
 export interface SomFlowConfig {
   buscarId: string;
   nuevoId: string;
   subsecuenteId: string;
 }
 
-export const SOM_FLOW_KEY = "flow:som";
+/**
+ * Desde 0.5.0 el flujo usa los recorridos incluidos (`BUILTIN_SOM_FLOW`). Esta clave solo la
+ * escriben pruebas o desarrollo para apuntar a otros recorridos; la vieja «flow:som» (recorridos
+ * grabados a mano en 0.4.x) se ignora a propósito.
+ */
+export const SOM_FLOW_KEY = "flow:som:override";
 export const SOM_FLOW_ID = "flow:som";
 
 export type FlowStage = "buscar" | "nuevo" | "subsecuente";
@@ -107,9 +114,9 @@ export function isSomFlowConfig(value: unknown): value is SomFlowConfig {
   return ["buscarId", "nuevoId", "subsecuenteId"].every((key) => typeof config[key] === "string" && (config[key] as string).length > 0);
 }
 
-export async function getSomFlow(): Promise<SomFlowConfig | null> {
+export async function getSomFlow(): Promise<SomFlowConfig> {
   const value = (await chrome.storage.local.get(SOM_FLOW_KEY))[SOM_FLOW_KEY];
-  return isSomFlowConfig(value) ? value : null;
+  return isSomFlowConfig(value) ? value : BUILTIN_SOM_FLOW;
 }
 
 export async function setSomFlow(config: SomFlowConfig | null): Promise<void> {

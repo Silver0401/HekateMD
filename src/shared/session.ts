@@ -20,6 +20,8 @@ export interface ReplayState {
   startedAt: number;
   /** Flujo SOM: etapa actual y, en paciente forzado a monedero, la fecha la decide el usuario. */
   flow?: ReplayFlow;
+  /** Motivo del diálogo de fallo abierto en el portal (el popup lo muestra como «Registro detenido»). */
+  blocked?: string;
 }
 
 /** sent = capturado y esperando la respuesta de SOM (puede haber postback). */

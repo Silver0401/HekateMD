@@ -34,6 +34,12 @@ export function matchOption<T extends OptionLike>(options: T[], wanted: string):
   const wantedBase = baseText(wanted);
   const sameBase = options.filter((option) => option.value && baseText(option.text) === wantedBase);
   if (wantedBase && sameBase.length === 1) return sameBase[0]!;
+  // Cronos guarda «Soltera», «Casada», «Viuda», «Divorciada»; SOM solo tiene la forma masculina.
+  const masculine = wantedBase.replace(/a$/, "o");
+  if (masculine !== wantedBase) {
+    const gendered = options.filter((option) => option.value && baseText(option.text) === masculine);
+    if (gendered.length === 1) return gendered[0]!;
+  }
   // Prefijo único (≥4 letras): "Union" → "Unión libre".
   if (wantedBase.length >= 4) {
     const prefixed = options.filter((option) => option.value && baseText(option.text).startsWith(wantedBase));

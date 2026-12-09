@@ -11,10 +11,12 @@ export type InternalMessage =
   | { type: "replay:start"; recipeId: string; payload?: Record<string, unknown>; patientId?: string; tabId?: number }
   | { type: "replay:resume"; tabId: number }
   | { type: "replay:status"; tabId: number }
-  | { type: "replay:progress"; next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string }
+  | { type: "replay:progress"; next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string; blocked?: string | null }
   | { type: "replay:finish"; aborted?: boolean }
   | { type: "replay:switch"; recipeId: string; next: number; flow: ReplayFlow }
   | { type: "flow:start"; payload: Record<string, unknown>; patientId: string; tabId?: number }
+  /** «Registro Automático»: elige solo la pestaña y qué correr (Flujo SOM, recorrido grabado o formulario aprendido). */
+  | { type: "auto:start"; payload: Record<string, unknown>; patientId: string }
   | { type: "rec:start"; tabId: number }
   | { type: "rec:resume"; tabId: number }
   | { type: "rec:status"; tabId: number }

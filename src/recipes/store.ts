@@ -1,3 +1,4 @@
+import { getBuiltinRecipe } from "./builtin-som";
 import { isRecipe } from "./recipe";
 import type { Recipe } from "./types";
 
@@ -8,8 +9,9 @@ export async function listRecipes(): Promise<Recipe[]> {
   return Array.isArray(value) ? value.filter(isRecipe) : [];
 }
 
+/** Recorridos grabados por el usuario o incluidos en EchoMD (Farmacias del Ahorro). */
 export async function getRecipe(id: string): Promise<Recipe | null> {
-  return (await listRecipes()).find((recipe) => recipe.id === id) ?? null;
+  return getBuiltinRecipe(id) ?? (await listRecipes()).find((recipe) => recipe.id === id) ?? null;
 }
 
 export async function saveRecipe(recipe: Recipe): Promise<void> {

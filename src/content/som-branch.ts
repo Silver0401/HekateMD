@@ -19,7 +19,6 @@ type Choice = { kind: CardKind; index: number } | { kind: "new" } | { kind: "man
  */
 export async function branchAfterSearch(state: ReplayState, payload: Record<string, unknown>, isUnloading: () => boolean): Promise<SegmentResult> {
   const config = await getSomFlow();
-  if (!config) return stop("Falta configurar el Flujo SOM en Opciones.");
 
   let found: FoundCard[] = [];
   let decision = null as ReturnType<typeof decideSearch>;
