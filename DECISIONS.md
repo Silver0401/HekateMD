@@ -1,4 +1,47 @@
-# Decisiones de HEKATE
+# Decisiones de EchoMD
+
+## 2026-12-29 - Respaldo de Tipo de consulta en Subsecuente
+
+- Se usa un respaldo por texto (`PRIMERA VISITA`) en vez de cambiar el valor fijo `"2"`, para no afectar a los subsecuentes que sí tienen la opción habitual y porque no conocemos el valor interno de `PRIMERA VISITA`.
+- La causa probable es un paciente registrado sin consultas previas, pero queda sin confirmar en el SOM real.
+
+## 2026-12-29 - Antecedentes en Subsecuente
+
+- Por solicitud del dueño, se implementan siete pasos de antecedentes equivalentes a los de alta antes de «Tipo de consulta», opcionales como grupo mediante `skipTo` si ya aparece la consulta.
+- Riesgo: marcar «no proporcionó datos» podría reemplazar antecedentes anteriores. Es necesario confirmar el comportamiento en el SOM real con un paciente ficticio antes de usarlo con pacientes reales.
+- Por decisión del dueño, el release que incluye este cambio es la versión 0.5.4, no la 0.5.3.
+
+## 2026-12-28 - Coordinación final del aborto
+
+- Las llamadas concurrentes comparten la ejecución activa; solo una llamada posterior a un aborto puede quedar en espera para iniciar la siguiente, y otro aborto cancela esa espera.
+- El background no mantiene el envío de aborto dentro de la cola serial: primero elimina la sesión y después avisa a la pestaña con un límite de 3 segundos.
+- `hello()` y `runOnTab()` no usan estado obsoleto: exigen el mismo `startedAt`, paciente y receta vigente.
+- Las pruebas unitarias quedaron en 48. Build y E2E siguen sin ejecutarse.
+
+## 2026-12-28 - Abortar un registro sin deshacer el portal
+
+- El aborto es una señal en memoria del content script con `ReplayAborted`; se comprueba justo antes de cada clic y llenado y también cancela esperas pendientes.
+- La sesión de replay se elimina en el background antes de avisar a la pestaña. Así `session:hello`, `replay:progress` y `replay:switch` tardíos no pueden retomar ni recrear el registro.
+- Abortar no intenta deshacer postbacks ni datos ya guardados en el SOM; el usuario debe revisarlos antes de volver a empezar.
+- El popup muestra el resultado fuera del desplegable de estado y mantiene visible el control de aborto en las secciones de avance y bloqueo.
+- Build y E2E no se ejecutaron en esta sesión; las unitarias quedaron en 44/44.
+
+## 2026-12-28 - Flujo SOM 0.5.3
+
+- El flujo inicia en `BuscarPaciente.aspx`; no repite clics de menú y vacía los campos de búsqueda faltantes para evitar resultados heredados.
+- «Permitir sin MDA» se modela como recorrido separado y reanudable después de postbacks. Al terminar, la rama exige una única tarjeta coincidente antes de pulsar Consulta Médica; si no puede identificarla, deja el recorrido en modo manual.
+- Las solicitudes de estudio se distinguen entre contrato ausente y arreglo vacío; ambas salidas se escapan con `escapeHtml` y no se imprimen.
+- Build y E2E no se ejecutaron en esta sesión. El modal real desde la tarjeta sigue por confirmar.
+
+## 2026-12-11 - Teléfonos con prefijo de México
+
+- Por decisión del dueño, todo teléfono que EchoMD registre o llene se normaliza como `52` seguido de los últimos 10 dígitos, sin símbolos.
+
+## 2026-12-10 - Renombre de producto a EchoMD
+
+- Se adoptó EchoMD como nombre de producto en código, interfaz, build, pruebas, Apps Script, documentación y herramientas locales para alinear todo el repositorio con la versión 0.5.1.
+- Se conservaron `/hekate-data`, `/hekate-data/:id`, `/hekate-devices` y `x-hekate-token` porque son contratos del backend Cronos que vive en otro repositorio.
+- Se conservó `hekate-portales` como ID de `chrome.scripting` para que las instalaciones existentes puedan actualizar y sincronizar su content script registrado.
 
 ## 2026-10-25 - Fase 5: recetas deterministas, sin agente en el navegador
 

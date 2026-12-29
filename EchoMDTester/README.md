@@ -1,14 +1,14 @@
-# HekateTester
+# EchoMDTester
 
-Portal clínico de prueba que imita **SOM_Plus** (ASP.NET WebForms en la intranet) para probar HEKATE en la Mac antes de subir una versión a Chrome Web Store. Usa Node + Express, sin base de datos: todo vive en memoria y se borra al reiniciar.
+Portal clínico de prueba que imita **SOM_Plus** (ASP.NET WebForms en la intranet) para probar EchoMD en la Mac antes de subir una versión a Chrome Web Store. Usa Node + Express, sin base de datos: todo vive en memoria y se borra al reiniciar.
 
 ## Qué imita
 
-- **Menú**: `input.dropbtn` «ORIENTACIÓN MEDICA» → «PACIENTE» (se despliega con clic).
+- **Entrada**: el flujo de EchoMD parte de `BuscarPaciente.aspx`; el menú sigue disponible para navegación manual.
 - **Buscador** (`BuscarPaciente.aspx`): Nombre, Apellido Paterno, Apellido Materno y Fecha de Nacimiento con **calendario sin teclado** (año → mes → día; arranca en la década actual). Lupa `#imgBuscar` y Nuevo `#MainContent_imgNuevo`.
 - **Tarjetas de resultado** con nombre, fecha, edad y `ConsultaMedica`. Estados (se cambian en `/tester`):
   - `monedero`: sin avisos → ConsultaMedica abre la Consulta.
-  - `permitir`: «Es necesario registrar un Monedero del Ahorro» + enlace «Permitir sin MDA».
+  - `permitir`: «Es necesario registrar un Monedero del Ahorro» + enlace «Permitir sin MDA». El enlace abre el modal con `#MainContent_txtPermiteMDATelefono`, `#MainContent_txtPermiteMDATelefonoConfirmar`, `#btnPermiteMDAEnviar` y `#MainContent_btnCerrarModalAlertaPermiteMDA`; el teléfono enviado aparece en `/api/estado` como `permitirTelefonos`.
   - `forzado`: solo el aviso; ConsultaMedica responde con error.
   - Paciente nuevo que se registra sin monedero queda en `permitir`; a las 3 consultas pasa a `forzado`.
 - **Alta**: modal «Consulta Médica» → datos básicos (nombre, apellidos, fecha con calendario) → Aceptar (postback; si nombre + fecha ya existen, regresa exigiendo monedero) → aviso de privacidad (Imprimir abre pestaña; Aceptar se habilita al cerrarla) → «Sí» → Datos de identificación.
@@ -19,7 +19,7 @@ Portal clínico de prueba que imita **SOM_Plus** (ASP.NET WebForms en la intrane
 ## Uso
 
 ```bash
-cd ~/Documents/hekate/HekateTester
+cd ~/Documents/hekate/EchoMDTester
 npm install        # solo la primera vez
 npm start          # imprime la URL local y la de LAN
 ```
@@ -31,13 +31,13 @@ Abre la URL **recomendada** (`http://<tu-mac>.local:4000/...`), no `localhost`: 
 - `POST /api/reiniciar`: vuelve a los pacientes semilla.
 - `NO_PRINT=1`: el aviso de privacidad no abre el diálogo de impresión (pruebas automáticas).
 
-## Prueba con HEKATE (Flujo SOM)
+## Prueba con EchoMD (Flujo SOM)
 
 1. `npm run build:store` en `~/Documents/hekate`, carga `dist/` y apaga/prende la extensión.
-2. Inicio → ícono HEKATE → **Activar en este portal**.
+2. Inicio → ícono EchoMD → **Activar en este portal**.
 3. Graba tres recorridos con un paciente de prueba:
    - **Buscar**: desde Inicio, ORIENTACIÓN MEDICA → PACIENTE → nombre, apellidos, fecha (calendario) → lupa.
    - **Paciente nuevo**: en los resultados de un paciente que no existe, desde Nuevo hasta guardar la Consulta.
-   - **Subsecuente**: en los resultados de un paciente con monedero, desde el clic en ConsultaMedica de su tarjeta hasta guardar la Consulta (HEKATE salta ese primer clic porque ya lo hace el flujo).
-4. Opciones → **Flujo SOM**: asigna los tres y guarda.
+   - **Subsecuente**: en los resultados de un paciente con monedero, desde el clic en ConsultaMedica de su tarjeta hasta guardar la Consulta (EchoMD salta ese primer clic porque ya lo hace el flujo).
+4. Opciones → **Flujo SOM**: asigna Buscar, Paciente nuevo, Permitir sin MDA y Subsecuente; un override antiguo sin Permitir sigue usando el recorrido incluido.
 5. Pacientes de Cronos → «Flujo SOM completo» → Reproducir.

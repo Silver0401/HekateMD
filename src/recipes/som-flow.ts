@@ -4,7 +4,7 @@
  *  - tarjeta sin avisos (tiene Monedero del Ahorro) → ConsultaMedica → «Subsecuente»
  *  - no aparece → «Paciente nuevo» con la fecha real de Cronos
  *  - solo «Es necesario registrar… Monedero» → «Paciente nuevo»; la fecha la decide el usuario
- *  - «Permitir sin MDA» → pausa: lo resuelve el usuario y EchoMD sigue en la consulta
+ *  - «Permitir sin MDA» → modal de teléfono → Consulta Médica → «Subsecuente»
  * Las decisiones son funciones puras para poder probarlas sin DOM.
  */
 
@@ -14,6 +14,7 @@ export interface SomFlowConfig {
   buscarId: string;
   nuevoId: string;
   subsecuenteId: string;
+  permitirId?: string;
 }
 
 /**
@@ -24,7 +25,7 @@ export interface SomFlowConfig {
 export const SOM_FLOW_KEY = "flow:som:override";
 export const SOM_FLOW_ID = "flow:som";
 
-export type FlowStage = "buscar" | "nuevo" | "subsecuente";
+export type FlowStage = "buscar" | "nuevo" | "permitir" | "subsecuente";
 
 export interface CardInfo {
   text: string;
@@ -111,12 +112,13 @@ export function decideSearch(cards: CardInfo[], payload: Record<string, unknown>
 export function isSomFlowConfig(value: unknown): value is SomFlowConfig {
   if (typeof value !== "object" || value === null) return false;
   const config = value as Record<string, unknown>;
-  return ["buscarId", "nuevoId", "subsecuenteId"].every((key) => typeof config[key] === "string" && (config[key] as string).length > 0);
+  return ["buscarId", "nuevoId", "subsecuenteId"].every((key) => typeof config[key] === "string" && (config[key] as string).length > 0)
+    && (config.permitirId === undefined || (typeof config.permitirId === "string" && config.permitirId.length > 0));
 }
 
 export async function getSomFlow(): Promise<SomFlowConfig> {
   const value = (await chrome.storage.local.get(SOM_FLOW_KEY))[SOM_FLOW_KEY];
-  return isSomFlowConfig(value) ? value : BUILTIN_SOM_FLOW;
+  return isSomFlowConfig(value) ? { ...BUILTIN_SOM_FLOW, ...value } : BUILTIN_SOM_FLOW;
 }
 
 export async function setSomFlow(config: SomFlowConfig | null): Promise<void> {

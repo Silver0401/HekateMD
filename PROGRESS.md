@@ -1,4 +1,74 @@
-# Progreso de HEKATE
+# Progreso de EchoMD
+
+## 2026-12-29 - Versión 0.5.5
+
+- Se corrigió el paso «Tipo de consulta» de «Subsecuente»: conserva `source` fijo `"2"` cuando la opción existe y usa `PRIMERA VISITA` como respaldo textual cuando no aparece.
+- Se añadió una prueba que cubre la ausencia de la opción fija, el respaldo por texto y la preferencia por el valor fijo cuando está disponible.
+- Verificación real: `npm run typecheck` terminó correctamente y `npm test` aprobó 52/52 pruebas (sin fallos).
+
+## 2026-12-29 - Versión 0.5.4
+
+- Por pedido del dueño, el release con antecedentes pasa a 0.5.4 (`package.json`, `package-lock.json` y `public/manifest.json`). Paquete: `release/echomd-store-0.5.4.zip`, pendiente de subir.
+- Typecheck correcto y 51/51 unitarias. Las 11 E2E se ejecutaron con la 0.5.3; al comparar ambos paquetes solo cambian la versión y el sello de compilación.
+
+## 2026-12-29 - Antecedentes en Subsecuente
+
+- Se añadieron siete pasos equivalentes a los de alta antes de «Tipo de consulta»; `skipTo` omite el grupo si aparece primero la consulta. El tester y el E2E cubren ambos recorridos.
+- Verificación: `npm run typecheck` correcto, `npm test` con 51 pruebas aprobadas y `node --check EchoMDTester/server.js` correcto.
+- `npm run test:e2e`: 11/11 aprobadas. `npm run package:store` regeneró `release/echomd-store-0.5.3.zip` con este cambio, autorizado por el dueño; reemplaza al zip registrado abajo. No subirlo: lo sustituye la 0.5.4.
+- Marcar «no proporcionó datos» podría reemplazar antecedentes anteriores; queda pendiente confirmar el comportamiento en el SOM real con un paciente ficticio.
+
+## 2026-12-29 - Build y pruebas en navegador
+
+- Build 0.5.3 correcto. E2E en el repo: 6 aprobadas y 5 fallidas por expectativas desactualizadas en `e2e/extension.spec.ts` y su cascada; no se encontró ningún defecto de la extensión.
+- Con siete líneas de prueba corregidas en copias temporales pasaron las 11 E2E, y también 4 abortos en distintos momentos del alta. Después se aplicaron en el repo y `npm run test:e2e` terminó con 11/11 aprobadas.
+- Paquete de tienda generado en `release/echomd-store-0.5.3.zip`: mismos archivos que el 0.5.2, sin `key` ni permisos de localhost. Pendiente: subirlo a Chrome Web Store.
+
+## 2026-12-29 - Cierre de correcciones D1-D5
+
+- Se restauró la estructura y comentarios de `som-branch.ts` y se conservaron las barreras de aborto, la rama «Permitir sin MDA» y la reanudación tras modal.
+- `runSegment` ahora trata un `replay:progress` con `ok: false` explícito como aborto; `hello()` elimina sesiones cuyo recorrido ya no existe.
+- El E2E toma el snapshot después del aborto y exige que no se marque ninguna visita como terminada tras recargar.
+- Build y E2E siguen sin ejecutarse por las reglas de esta sesión.
+
+## 2026-12-28 - Corrección final de coordinación y aborto
+
+- `run-control.ts` coordina ejecuciones concurrentes: comparte la activa, espera una activa abortada y cancela una nueva que esté esperando si vuelve a abortarse.
+- El aborto elimina la sesión dentro de `serial` y avisa a la pestaña fuera de esa cola; `hello()` y `runOnTab()` revalidan `startedAt` y paciente/receta.
+- Se corrigieron suscripciones posteriores al aborto, barreras alrededor de paneles de fallo y pruebas E2E de estado real del tester.
+- `npm run typecheck`, `npm test` (48/48) y ambos `node --check` terminaron correctamente. Build y E2E no se ejecutaron.
+
+## 2026-12-28 - Correcciones y aborto de registros
+
+- Se limpió `branchAfterPermit`: espera el modal antiguo sin confundir botones de otras tarjetas, ejecuta un solo clic en Consulta Médica y conserva la protección contra doble clic.
+- Se añadió `run-control.ts` con aborto suscribible, barrera central en clics/llenados/esperas/prompts/calendario y resolución de overlays pendientes.
+- El popup permite abortar desde registro en curso o detenido. Background elimina primero `replay:<tabId>` de `chrome.storage.session`, avisa a la pestaña sin reinyectar scripts y limita la espera a 3 segundos; una recarga no retoma el registro.
+- El aborto no deshace datos ya guardados por el portal. Solo garantiza que EchoMD no haga más cambios en esa ejecución.
+- Se corrigió la sección de recetas vacías, el tip clínico y sangrías del tester/E2E. Se añadió un E2E de aborto sin ejecutarlo.
+- `npm run typecheck`, `npm test` (44/44) y ambos `node --check` terminaron correctamente. Build y E2E no se ejecutaron.
+
+## 2026-12-28 - Buscador, Permitir sin MDA y solicitudes de estudio
+
+- El recorrido incluido de búsqueda comienza en `Nombre` con el buscador ya abierto; los campos faltantes se vacían solo en esa etapa para no reutilizar datos del paciente anterior.
+- Se añadió `builtin:som-permitir`, la etapa `permitir` y la rama que captura teléfono, confirma, envía, cierra el aviso y vuelve a localizar una única tarjeta antes de pulsar Consulta Médica. El override anterior sin `permitirId` conserva el respaldo incluido.
+- EchoMDTester imita el modal desde la tarjeta y registra los teléfonos recibidos en `/api/estado`; el mock de Cronos incluye una solicitud de estudio ficticia y la vista clínica la escapa y muestra sin botón de impresión.
+- Se actualizó el código E2E, pero no se ejecutaron E2E ni build por las reglas de esta sesión.
+- `npm run typecheck`, `npm test` (41/41) y ambos `node --check` terminaron correctamente.
+- Pendiente: confirmar el modal de teléfono desde la tarjeta en el SOM real.
+
+## 2026-12-11 - Normalización de teléfonos
+
+- Se centralizó la normalización de teléfonos en `phoneMx`: todo valor enviado al portal lleva el prefijo `52` y hasta los últimos 10 dígitos; los valores vacíos siguen disparando `askIfMissing`.
+- Versión subida a 0.5.2 (manifest, package.json, package-lock.json) y paquete de tienda generado en `release/echomd-store-0.5.2.zip` (typecheck y 39 tests OK). Pendiente: subirlo a Chrome Web Store.
+
+## 2026-12-10 - Renombre a EchoMD 0.5.1
+
+### Completado
+
+- Se renombró el producto en código, tipos, IDs de DOM, pruebas, Apps Script, documentación y el portal de prueba `EchoMDTester`.
+- El build usa `echomd.local.json` y `ECHOMD_RELAY_URL`, con respaldo de lectura para `hekate.local.json` y `HEKATE_RELAY_URL` durante la migración.
+- Se preservaron las rutas `/hekate-*`, el encabezado `x-hekate-token` y el ID persistido `hekate-portales` porque son contratos externos o registros de instalaciones existentes.
+- La versión se actualizó a 0.5.1 y el empaquetado de tienda usa `release/echomd-store-0.5.1.zip`.
 
 ## 2026-10-25 - Fase 5: Grabar y reproducir
 

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 
 const extensionId = "fimdpeonhpgaffmffbchdlljmgbccnoc";
-const token = "token-pruebas-hekate-2026";
+const token = "token-pruebas-echomd-2026";
 const extensionPath = resolve(".e2e-extension");
 const SOM = "http://localhost:4100";
 
@@ -49,8 +49,8 @@ test("aprende, rellena sin enviar, reporta y deshace en formulario e iframe", as
   await mapField(portal, "diagnostico", "input[value=follow-up]");
   await mapField(portal, "notas", "#consent");
   await mapFrameField(portal, "telefono", "#contact-phone");
-  await portal.locator("#hekate-name").fill("Portal mock paciente");
-  await portal.locator("#hekate-save").click();
+  await portal.locator("#echomd-name").fill("Portal mock paciente");
+  await portal.locator("#echomd-save").click();
 
   const connectorId = await learnedConnectorId("/portal/patient");
   await portal.locator("#patient-name-primary").evaluate((field) => field.removeAttribute("id"));
@@ -99,8 +99,8 @@ test("aprende una ruta SPA y reporta campo ausente y valor inválido", async () 
   await mapField(portal, "diagnostico", "#diagnosis");
   await mapField(portal, "motivoConsulta", "#reason");
   await mapField(portal, "notas", "#notes");
-  await portal.locator("#hekate-name").fill("Portal mock consulta");
-  await portal.locator("#hekate-save").click();
+  await portal.locator("#echomd-name").fill("Portal mock consulta");
+  await portal.locator("#echomd-save").click();
   const connectorId = await learnedConnectorId("/portal/encounter");
 
   await portal.locator("#reason").evaluate((field) => field.remove());
@@ -148,16 +148,16 @@ test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe y g
   await portal.locator("#workflow-save").click();
   // Al grabar, el Guardar del usuario sí se ejecuta (paciente de prueba) y queda como clic.
   expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(1);
-  await portal.locator("#hekate-record-stop").click();
+  await portal.locator("#echomd-record-stop").click();
 
   await assignSlot(portal, "Nombre completo", "patient", "nombreCompleto");
   await assignSlot(portal, "Estado", "fixed");
   await assignSlot(portal, "Unidad", "fixed");
   await assignSlot(portal, "Referencia fija", "fixed");
   await assignSlot(portal, "Nota del iframe", "patient", "telefono");
-  await portal.locator("#hekate-recipe-name").fill("Primera vez E2E");
-  await portal.locator("#hekate-recipe-save").click();
-  await expect(portal.locator("#hekate-recorder")).toHaveCount(0);
+  await portal.locator("#echomd-recipe-name").fill("Primera vez E2E");
+  await portal.locator("#echomd-recipe-save").click();
+  await expect(portal.locator("#echomd-recorder")).toHaveCount(0);
 
   const stored = await worker.evaluate(async () => JSON.stringify((await chrome.storage.local.get("recipes")).recipes));
   expect(stored).not.toContain("Paciente Temporal E2E");
@@ -178,16 +178,16 @@ test("graba y reproduce pantallas, modal tardío, combo dependiente e iframe y g
   expect(result.ok).toBe(true);
   expect(result.data.fieldsFilled).toBe(5);
   expect(result.data.status).toBe("done");
-  // La recarga reinició el contador del mock: el único envío es el Guardar que HEKATE pulsó sola.
+  // La recarga reinició el contador del mock: el único envío es el Guardar que EchoMD pulsó sola.
   expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(1);
-  await expect(portal.locator("#hekate-replay-review")).toBeVisible();
-  await expect(portal.locator("#hekate-replay-review")).toContainText("Recorrido terminado");
+  await expect(portal.locator("#echomd-replay-review")).toBeVisible();
+  await expect(portal.locator("#echomd-replay-review")).toContainText("Recorrido terminado");
 });
 
 test("vincula, lista, imprime y rellena desde el backend Cronos local", async () => {
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options/index.html`);
-  await options.locator('#cronos-link-form [name="code"]').fill("HEKATE01");
+  await options.locator('#cronos-link-form [name="code"]').fill("ECHOMD01");
   await options.locator('#cronos-link-form [name="name"]').fill("PC E2E");
   // Conexión y backend están en «Opciones avanzadas», escondidas al inicio.
   await expect(options.locator('#cronos-link-form [name="transport"]')).toBeHidden();
@@ -196,7 +196,7 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await options.locator('#cronos-link-form [name="environment"]').selectOption("local");
   await options.locator("#cronos-link-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(options.locator("#cronos-link-status")).toContainText("Vigente");
-  await expect(options.locator("#builtin-recipes li")).toHaveCount(3);
+  await expect(options.locator("#builtin-recipes li")).toHaveCount(4);
   await options.close();
 
   await portal.goto("http://localhost:3000/portal/patient");
@@ -206,7 +206,8 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await clinic.locator("#patients button").click();
   await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
   await expect(clinic.locator(".note-text")).toContainText("Evolución ficticia");
-  await expect(clinic.locator(".prescription-card")).toHaveCount(1);
+  await expect(clinic.locator("#prescription-list .prescription-card")).toHaveCount(1);
+  await expect(clinic.locator("#study-request-list")).toContainText("Biometría hemática");
   await expect(clinic.locator("#note-panel")).toBeHidden();
   await clinic.locator("#note-toggle").click();
   await expect(clinic.locator("#note-panel")).toBeVisible();
@@ -214,7 +215,7 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await clinic.evaluate(() => {
     window.print = () => { window.__printCalled = true; };
   });
-  await clinic.locator(".prescription-card button").click();
+  await clinic.locator("#prescription-list .prescription-card button").click();
   expect(await clinic.evaluate(() => window.__printCalled)).toBe(true);
   await expect(clinic.locator(".prescription-print")).toContainText("Medicamento ficticio");
 
@@ -223,7 +224,7 @@ test("vincula, lista, imprime y rellena desde el backend Cronos local", async ()
   await expect(clinic.locator("#fill-feedback")).toContainText("campos rellenados");
   await expect(portal.locator("[name=givenName]")).toHaveValue("Ada");
   await expect(portal.locator("[name=familyName]")).toHaveValue("Prueba Local");
-  await expect(portal.frameLocator("iframe").locator("#contact-phone")).toHaveValue("5550001122");
+  await expect(portal.frameLocator("iframe").locator("#contact-phone")).toHaveValue("525550001122");
   expect(await portal.evaluate(() => window.__mockSubmitCount ?? 0)).toBe(0);
 
   const storage = await worker.evaluate(async () => JSON.stringify({
@@ -246,15 +247,15 @@ test("graba y reproduce un portal WebForms multipágina y guarda cada sección s
   await portal.locator("#ctl00_btnGuardar").click();
 
   await portal.waitForURL("**/legacy/nota.aspx");
-  await expect(portal.locator("#hekate-recorder")).toBeVisible();
-  await expect(portal.locator("#hekate-recorder #hekate-record-count")).toHaveText("4 pasos");
+  await expect(portal.locator("#echomd-recorder")).toBeVisible();
+  await expect(portal.locator("#echomd-recorder #echomd-record-count")).toHaveText("4 pasos");
   await portal.locator("#ctl00_txtNota").fill("Nota de prueba grabada");
   await portal.locator("#ctl00_txtCie").fill("Z00");
   await portal.locator("#ctl00_lnkGuardar").click();
 
   await portal.waitForURL("**/legacy/fin.aspx");
-  await expect(portal.locator("#hekate-recorder #hekate-record-count")).toHaveText("7 pasos");
-  await portal.locator("#hekate-record-stop").click();
+  await expect(portal.locator("#echomd-recorder #echomd-record-count")).toHaveText("7 pasos");
+  await portal.locator("#echomd-record-stop").click();
   await assignSlot(portal, "Nombre del paciente", "patient", "nombreCompleto");
   await assignSlot(portal, "Sexo", "patient", "sexo");
   await slotRow(portal, "Sexo").locator("[data-sex-female]").fill("F");
@@ -264,10 +265,10 @@ test("graba y reproduce un portal WebForms multipágina y guarda cada sección s
   await assignSlot(portal, "Nota de evolución", "patient", "notas");
   await assignSlot(portal, "CIE-10", "patient", "cie");
   // Botón imagen (asp:ImageButton) y enlace con solo ícono: clics normales, sin pausa.
-  await expect(portal.locator("#hekate-clicks input[data-pause]")).toHaveCount(0);
-  await portal.locator("#hekate-recipe-name").fill("SOM consulta E2E");
-  await portal.locator("#hekate-recipe-save").click();
-  await expect(portal.locator("#hekate-recorder")).toHaveCount(0);
+  await expect(portal.locator("#echomd-clicks input[data-pause]")).toHaveCount(0);
+  await portal.locator("#echomd-recipe-name").fill("SOM consulta E2E");
+  await portal.locator("#echomd-recipe-save").click();
+  await expect(portal.locator("#echomd-recorder")).toHaveCount(0);
 
   const stored = await worker.evaluate(async () => JSON.stringify((await chrome.storage.local.get("recipes")).recipes));
   for (const typed of ["Paciente Prueba SOM", "15/03/1988", "Nota de prueba grabada"]) expect(stored).not.toContain(typed);
@@ -286,10 +287,10 @@ test("graba y reproduce un portal WebForms multipágina y guarda cada sección s
   await clinic.locator("#auto-register").click();
   await expect(clinic.locator("#fill-feedback")).toContainText("EchoMD");
 
-  // HEKATE llena, pulsa Guardar, sigue sola en la página siguiente y pulsa el Guardar final.
+  // EchoMD llena, pulsa Guardar, sigue sola en la página siguiente y pulsa el Guardar final.
   await portal.waitForURL("**/legacy/fin.aspx");
-  await expect(portal.locator("#hekate-replay-review")).toBeVisible();
-  await expect(portal.locator("#hekate-replay-review")).toContainText("Recorrido terminado");
+  await expect(portal.locator("#echomd-replay-review")).toBeVisible();
+  await expect(portal.locator("#echomd-replay-review")).toContainText("Recorrido terminado");
   const state = await (await fetch("http://localhost:3000/legacy/state")).json();
   expect(state.saves).toBe(4);
   expect(state.datos["ctl00$txtNombre"]).toBe("Ada Prueba Local");
@@ -341,7 +342,7 @@ test("postback parcial (UpdatePanel): espera a que termine cada Guardar y no esc
 });
 
 function slotRow(page: Page, label: string) {
-  return page.locator("#hekate-slots article").filter({ has: page.locator("strong", { hasText: label }) });
+  return page.locator("#echomd-slots article").filter({ has: page.locator("strong", { hasText: label }) });
 }
 
 async function startLearning(page: Page): Promise<void> {
@@ -349,14 +350,14 @@ async function startLearning(page: Page): Promise<void> {
   await worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["content/index.js"] }), tabId);
   const response = await worker.evaluate((tabId) => chrome.tabs.sendMessage(tabId, { type: "learner:start" }), tabId);
   expect(response.ok).toBe(true);
-  await expect(page.locator("#hekate-name")).toBeVisible();
+  await expect(page.locator("#echomd-name")).toBeVisible();
 }
 
 async function startRecording(page: Page): Promise<void> {
   const tabId = await tabIdFor(page.url());
   const response = await bg({ type: "rec:start", tabId });
   expect(response.ok).toBe(true);
-  await expect(page.locator("#hekate-recorder")).toBeVisible();
+  await expect(page.locator("#echomd-recorder")).toBeVisible();
 }
 
 /** Mensaje interno al background desde una página de la extensión (como el popup). */
@@ -373,18 +374,18 @@ async function recipeIdByName(name: string): Promise<string> {
 }
 
 async function assignSlot(page: Page, label: string, source: "patient" | "fixed" | "prompt", key?: string): Promise<void> {
-  const row = page.locator("#hekate-slots article").filter({ has: page.locator("strong", { hasText: label }) });
+  const row = page.locator("#echomd-slots article").filter({ has: page.locator("strong", { hasText: label }) });
   await row.locator("[data-source]").selectOption(source);
   if (key) await row.locator("[data-key]").selectOption(key);
 }
 
 async function mapField(page: Page, key: string, selector: string): Promise<void> {
-  await page.locator("#hekate-key").selectOption(key);
+  await page.locator("#echomd-key").selectOption(key);
   await page.locator(selector).click({ force: true });
 }
 
 async function mapFrameField(page: Page, key: string, selector: string): Promise<void> {
-  await page.locator("#hekate-key").selectOption(key);
+  await page.locator("#echomd-key").selectOption(key);
   await page.frameLocator("iframe").locator(selector).click({ force: true });
 }
 
@@ -428,7 +429,7 @@ declare global {
 test("vincula y consulta pacientes a través del relay estilo Apps Script", async () => {
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options/index.html`);
-  await options.locator('#cronos-link-form [name="code"]').fill("HEKATE01");
+  await options.locator('#cronos-link-form [name="code"]').fill("ECHOMD01");
   await options.locator('#cronos-link-form [name="name"]').fill("PC Relay");
   await options.locator("#advanced-toggle").click();
   await options.locator('#cronos-link-form [name="transport"]').selectOption("apps-script");
@@ -447,11 +448,11 @@ test("vincula y consulta pacientes a través del relay estilo Apps Script", asyn
   await expect(clinic.locator("#patients button")).toHaveCount(1);
   await clinic.locator("#patients button").click();
   await expect(clinic.locator(".patient-heading h2")).toHaveText("Ada Prueba Local");
-  await expect(clinic.locator(".prescription-card")).toHaveCount(1);
+  await expect(clinic.locator("#prescription-list .prescription-card")).toHaveCount(1);
   await clinic.close();
 });
 
-/* ---------- Flujo SOM contra HekateTester ---------- */
+/* ---------- Flujo SOM contra EchoMDTester ---------- */
 
 const SOM_PAGES = "/SOM_Plus/Paginas";
 type E2EStep = Record<string, unknown>;
@@ -480,15 +481,30 @@ function consultaSteps(): E2EStep[] {
   ];
 }
 
+function antecedentesSteps(): E2EStep[] {
+  return ["APP", "AHF", "APNP"].flatMap((prefix) => [
+    somStep("set", `${prefix} 1`, `#ctl00_MainContent_chk${prefix}1`, "HistoriaClinica.aspx", fixed(true)),
+    somStep("checkpoint", "Guardar", "#ctl00_MainContent_btnGuardar", "HistoriaClinica.aspx")
+  ]);
+}
+
+const subsecuenteConsulta = consultaSteps();
+const subsecuenteAntecedentes = antecedentesSteps();
+subsecuenteAntecedentes[0]!.skipTo = subsecuenteConsulta[0]!.id;
+
 const SOM_RECIPES = [
   somRecipe("e2e-buscar", "SOM Buscar", "Inicio.aspx", [
-    somStep("click", "ORIENTACIÓN MEDICA", 'input.dropbtn[value="ORIENTACIÓN MEDICA"]', "Inicio.aspx"),
-    somStep("click", "PACIENTE", "#lnkPaciente", "Inicio.aspx"),
     somStep("set", "Nombre", "#MainContent_txtNombre", "BuscarPaciente.aspx", patient("nombre")),
     somStep("set", "Apellido Paterno", "#MainContent_txtApPaterno", "BuscarPaciente.aspx", patient("apellidoPaterno")),
     somStep("set", "Apellido Materno", "#MainContent_txtApMaterno", "BuscarPaciente.aspx", patient("apellidoMaterno")),
     somStep("set", "Fecha de Nacimiento", "#MainContent_txtFechaNac", "BuscarPaciente.aspx", { ...patient("fechaNacimiento"), widget: { type: "datepicker", format: "DD/MM/YYYY" } }),
     somStep("checkpoint", "Buscar", "#imgBuscar", "BuscarPaciente.aspx")
+  ]),
+  somRecipe("e2e-permitir", "SOM Permitir sin MDA", "BuscarPaciente.aspx", [
+    somStep("set", "Teléfono (SMS)", "#MainContent_txtPermiteMDATelefono", "BuscarPaciente.aspx", { ...patient("telefono"), transforms: [{ type: "phone-mx" }], askIfMissing: true }),
+    somStep("set", "Confirmar teléfono (SMS)", "#MainContent_txtPermiteMDATelefonoConfirmar", "BuscarPaciente.aspx", { ...patient("telefono"), transforms: [{ type: "phone-mx" }], askIfMissing: true }),
+    somStep("click", "Enviar SMS", "#btnPermiteMDAEnviar", "BuscarPaciente.aspx"),
+    somStep("click", "Cerrar aviso", "#MainContent_btnCerrarModalAlertaPermiteMDA", "BuscarPaciente.aspx")
   ]),
   somRecipe("e2e-nuevo", "SOM Paciente nuevo", "BuscarPaciente.aspx", [
     somStep("click", "Nuevo", "#MainContent_imgNuevo", "BuscarPaciente.aspx"),
@@ -511,16 +527,14 @@ const SOM_RECIPES = [
     somStep("click", "Salir", "#MainContent_btnSalirSms", "HistoriaClinica.aspx"),
     somStep("set", "Directo", "#ctl00_MainContent_chkDirecto", "HistoriaClinica.aspx", fixed(true)),
     somStep("checkpoint", "Guardar", "#ctl00_MainContent_btnGuardar", "HistoriaClinica.aspx"),
-    ...["APP", "AHF", "APNP"].flatMap((prefix) => [
-      somStep("set", `${prefix} 1`, `#ctl00_MainContent_chk${prefix}1`, "HistoriaClinica.aspx", fixed(true)),
-      somStep("checkpoint", "Guardar", "#ctl00_MainContent_btnGuardar", "HistoriaClinica.aspx")
-    ]),
+    ...antecedentesSteps(),
     ...consultaSteps()
   ]),
   somRecipe("e2e-subsecuente", "SOM Subsecuente", "HistoriaClinica.aspx", [
     // Grabado desde la tarjeta: el flujo ya pulsó ConsultaMedica y lo salta.
     somStep("checkpoint", "ConsultaMedica", "#MainContent_lvResultado_ctrl0_imgConsulta_0", "BuscarPaciente.aspx"),
-    ...consultaSteps()
+    ...subsecuenteAntecedentes,
+    ...subsecuenteConsulta
   ])
 ];
 
@@ -537,7 +551,7 @@ async function somMonedero(respuesta: "valido" | "rechazado", modo: "cliente" | 
 }
 
 async function runSomFlow(som: Page, clinic: Page): Promise<void> {
-  await som.goto(`${SOM}${SOM_PAGES}/Inicio.aspx`);
+  await som.goto(`${SOM}${SOM_PAGES}/BuscarPaciente.aspx`);
   await clinic.bringToFront();
   await clinic.locator("#auto-register").click();
   await expect(clinic.locator("#fill-feedback")).not.toHaveText("Buscando la pestaña del portal…", { timeout: 30_000 });
@@ -547,16 +561,17 @@ async function runSomFlow(som: Page, clinic: Page): Promise<void> {
 
 test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → alta con la fecha que elige el usuario", async () => {
   test.setTimeout(240_000);
-  const tester: ChildProcess = spawn(process.execPath, [resolve("HekateTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "150", NO_PRINT: "1" }, stdio: "ignore" });
+  const tester: ChildProcess = spawn(process.execPath, [resolve("EchoMDTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "150", NO_PRINT: "1" }, stdio: "ignore" });
   try {
     await expect.poll(async () => (await fetch(`${SOM}/api/estado`).catch(() => null))?.ok ?? false, { timeout: 15_000 }).toBe(true);
     await fetch(`${SOM}/api/reiniciar?json=1`, { method: "POST" });
+    expect((await somState()).modoAntecedentes).toBe("app");
     await worker.evaluate(async ({ recipes }) => {
       const current = ((await chrome.storage.local.get("recipes")).recipes ?? []) as Array<{ id: string }>;
       await chrome.storage.local.set({
         recipes: [...current.filter((item) => !item.id.startsWith("e2e-")), ...recipes],
-        // Recorridos del HekateTester en lugar de los incluidos de Farmacias del Ahorro.
-        "flow:som:override": { buscarId: "e2e-buscar", nuevoId: "e2e-nuevo", subsecuenteId: "e2e-subsecuente" }
+        // Recorridos del EchoMDTester en lugar de los incluidos de Farmacias del Ahorro.
+        "flow:som:override": { buscarId: "e2e-buscar", nuevoId: "e2e-nuevo", permitirId: "e2e-permitir", subsecuenteId: "e2e-subsecuente" }
       });
     }, { recipes: SOM_RECIPES });
 
@@ -575,29 +590,38 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
     const ada = state.pacientes.find((item: any) => item.nombre === "ADA");
     expect(ada).toMatchObject({ apPaterno: "PRUEBA", apMaterno: "LOCAL", fechaNac: "1990-01-01", origen: "alta" });
     const alta = state.visitas[ada.id][0].secciones;
-    expect(alta.identificacion).toMatchObject({ ddlSexo: "M", txtCorreo: "sincorreo@sincorreo", txtTelefono: "5550001122", txtMonedero: "", hdnMonederoValido: "", hdnSinMonedero: "1", chkDirecto: "on" });
+    expect(alta.identificacion).toMatchObject({ ddlSexo: "M", txtCorreo: "sincorreo@sincorreo", txtTelefono: "525550001122", txtMonedero: "", hdnMonederoValido: "", hdnSinMonedero: "1", chkDirecto: "on" });
     expect(alta.consulta).toMatchObject({ ddlTipoConsulta: "2", txtPEEA: "Evolución ficticia para prueba local." });
     // La pestaña del aviso de privacidad se cerró sola.
     expect(context.pages().some((page) => page.url().includes("AvisoPrivacidad"))).toBe(false);
 
-    // 2) Ya registrado y con monedero → ConsultaMedica → recorrido Subsecuente.
+    // 2) Ya registrado y con monedero → antecedentes → consulta.
     await somEstado(ada.id, "monedero");
     await runSomFlow(som, clinic);
     await expect.poll(async () => (await somState()).pacientes.find((item: any) => item.id === ada.id).consultas, { timeout: 60_000 }).toBe(2);
     state = await somState();
     const subsecuente = state.visitas[ada.id][1];
-    expect(subsecuente.desde).toBe("consulta");
+    expect(subsecuente.desde).toBe("app");
+    expect(subsecuente.secciones.app).toMatchObject({ chkAPP1: "on" });
+    expect(subsecuente.secciones.ahf).toMatchObject({ chkAHF1: "on" });
+    expect(subsecuente.secciones.apnp).toMatchObject({ chkAPNP1: "on" });
     expect(subsecuente.secciones.consulta).toMatchObject({ ddlTipoConsulta: "2", txtPEEA: "Evolución ficticia para prueba local." });
     expect(state.pacientes.filter((item: any) => item.nombre === "ADA")).toHaveLength(1);
 
-    // 2b) Sin monedero pero con «Permitir sin MDA» → modal de servicio → Consulta Médica → Subsecuente.
+    // 2b) Sin monedero pero con «Permitir sin MDA» → teléfono → Consulta Médica → Subsecuente.
+    const config = await fetch(`${SOM}/tester/antecedentes?json=1`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ modo: "consulta" }) });
+    expect(await config.json()).toMatchObject({ ok: true, modoAntecedentes: "consulta" });
+    expect((await somState()).modoAntecedentes).toBe("consulta");
     await somEstado(ada.id, "permitir");
     await runSomFlow(som, clinic);
     await expect.poll(async () => (await somState()).visitas[ada.id].filter((visita: any) => visita.terminada).length, { timeout: 60_000 }).toBe(3);
     state = await somState();
     expect(state.visitas[ada.id][2]).toMatchObject({ desde: "consulta", secciones: { consulta: { ddlTipoConsulta: "2" } } });
+    expect(Object.keys(state.visitas[ada.id][2].secciones)).toEqual(["consulta"]);
+    expect(state.permitirTelefonos).toEqual(expect.arrayContaining([expect.objectContaining({ pac: ada.id, telefono: "525550001122" })]));
+    expect(state.pacientes.filter((item: any) => item.nombre === "ADA")).toHaveLength(1);
 
-    // 3) SOM le exige monedero → alta nueva; HEKATE pregunta la fecha (propone la real) y usa la que escribe el usuario.
+    // 3) SOM le exige monedero → alta nueva; EchoMD pregunta la fecha (propone la real) y usa la que escribe el usuario.
     //    Esta vez SOM acepta el monedero de Cronos (validando con postback) → se salta «Permitir sin Monedero» y el SMS.
     await somEstado(ada.id, "forzado");
     await somMonedero("valido", "postback");
@@ -616,6 +640,8 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
 
     const storage = await worker.evaluate(async () => JSON.stringify({ local: await chrome.storage.local.get(), session: await chrome.storage.session.get() }));
     for (const phi of ["Ada Prueba Local", "Evolución ficticia", "5550001122", "4000123456789"]) expect(storage).not.toContain(phi);
+    await fetch(`${SOM}/api/reiniciar?json=1`, { method: "POST" });
+    expect((await somState()).modoAntecedentes).toBe("app");
     await som.close();
     await clinic.close();
   } finally {
@@ -624,7 +650,7 @@ test("flujo SOM: no registrado → alta, con monedero → consulta, forzado → 
 });
 
 test("graba la fecha del calendario nativo junto a un campo de solo lectura como un solo paso", async () => {
-  const tester: ChildProcess = spawn(process.execPath, [resolve("HekateTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "0", NO_PRINT: "1" }, stdio: "ignore" });
+  const tester: ChildProcess = spawn(process.execPath, [resolve("EchoMDTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "0", NO_PRINT: "1" }, stdio: "ignore" });
   try {
     await expect.poll(async () => (await fetch(`${SOM}/api/estado`).catch(() => null))?.ok ?? false, { timeout: 15_000 }).toBe(true);
     const som = await context.newPage();
@@ -639,8 +665,46 @@ test("graba la fecha del calendario nativo junto a un campo de solo lectura como
     const steps = await worker.evaluate(async (tabId) => (await chrome.storage.session.get(`recording:${tabId}`))[`recording:${tabId}`].steps, tabId);
     expect(steps).toHaveLength(1);
     expect(steps[0]).toMatchObject({ action: "set", widget: { type: "datepicker", format: "DD/MM/YYYY" }, recordedValue: "01/01/1990" });
-    await som.locator("#hekate-recorder").evaluate((host) => (host.shadowRoot!.querySelector("#hekate-record-cancel") as HTMLButtonElement).click());
+    await som.locator("#echomd-recorder").evaluate((host) => (host.shadowRoot!.querySelector("#echomd-record-cancel") as HTMLButtonElement).click());
     await som.close();
+  } finally {
+    tester.kill();
+  }
+});
+
+test("abortar registro elimina la sesión y no retoma después de recargar el SOM", async () => {
+  test.setTimeout(90_000);
+  const tester: ChildProcess = spawn(process.execPath, [resolve("EchoMDTester/server.js")], { env: { ...process.env, PORT: "4100", DELAY_MS: "150", NO_PRINT: "1" }, stdio: "ignore" });
+  try {
+    await expect.poll(async () => (await fetch(`${SOM}/api/estado`).catch(() => null))?.ok ?? false, { timeout: 15_000 }).toBe(true);
+    await fetch(`${SOM}/api/reiniciar?json=1`, { method: "POST" });
+    await worker.evaluate(async ({ recipes }) => {
+      const current = ((await chrome.storage.local.get("recipes")).recipes ?? []) as Array<{ id: string }>;
+      await chrome.storage.local.set({ recipes: [...current.filter((item) => !item.id.startsWith("e2e-")), ...recipes], "flow:som:override": { buscarId: "e2e-buscar", nuevoId: "e2e-nuevo", permitirId: "e2e-permitir", subsecuenteId: "e2e-subsecuente" } });
+    }, { recipes: SOM_RECIPES });
+    const som = await context.newPage();
+    const clinic = await context.newPage();
+    await clinic.goto(`chrome-extension://${extensionId}/clinic/index.html`);
+    await clinic.locator("#patients button").click();
+    await som.goto(`${SOM}${SOM_PAGES}/BuscarPaciente.aspx`);
+    await clinic.locator("#auto-register").click();
+    const tabId = await tabIdFor(som.url());
+    await expect.poll(async () => bg({ type: "replay:status", tabId })).toMatchObject({ active: true });
+    await bg({ type: "replay:abort", tabId });
+    await expect.poll(async () => bg({ type: "replay:status", tabId })).toMatchObject({ active: false });
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const afterAbort = await somState();
+    const snapshot = { bitacora: afterAbort.bitacora, visitas: afterAbort.visitas, pacientes: afterAbort.pacientes };
+    await som.reload();
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    const after = await somState();
+    expect(after.bitacora).toEqual(snapshot.bitacora);
+    expect(after.visitas).toEqual(snapshot.visitas);
+    expect(after.pacientes).toEqual(snapshot.pacientes);
+    expect(Object.values(after.visitas).flat().some((visita: any) => visita.terminada)).toBe(false);
+    await expect.poll(async () => bg({ type: "replay:status", tabId })).toMatchObject({ active: false });
+    await som.close();
+    await clinic.close();
   } finally {
     tester.kill();
   }

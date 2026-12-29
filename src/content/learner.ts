@@ -5,18 +5,18 @@ import { selectorsForElement, selectorsForFrame } from "../connectors/selectors"
 
 declare global {
   interface Window {
-    __hekateLearnerOpen?: boolean;
+    __echomdLearnerOpen?: boolean;
   }
 }
 
 export function startLearning(): { ok: boolean; message: string } {
-  if (window.__hekateLearnerOpen) return { ok: false, message: "El modo aprender ya está abierto." };
-  window.__hekateLearnerOpen = true;
+  if (window.__echomdLearnerOpen) return { ok: false, message: "El modo aprender ya está abierto." };
+  window.__echomdLearnerOpen = true;
 
   const mappings = new Map<LearnableFieldKey, LearnedField>();
   const marked = new Map<HTMLElement, string>();
   const host = document.createElement("div");
-  host.id = "hekate-learner";
+  host.id = "echomd-learner";
   host.style.position = "fixed";
   host.style.inset = "0 auto auto 0";
   host.style.zIndex = "2147483647";
@@ -24,10 +24,10 @@ export function startLearning(): { ok: boolean; message: string } {
   shadow.innerHTML = panelMarkup();
   document.documentElement.append(host);
 
-  const nameInput = shadow.querySelector<HTMLInputElement>("#hekate-name")!;
-  const keySelect = shadow.querySelector<HTMLSelectElement>("#hekate-key")!;
-  const list = shadow.querySelector<HTMLUListElement>("#hekate-list")!;
-  const feedback = shadow.querySelector<HTMLParagraphElement>("#hekate-feedback")!;
+  const nameInput = shadow.querySelector<HTMLInputElement>("#echomd-name")!;
+  const keySelect = shadow.querySelector<HTMLSelectElement>("#echomd-key")!;
+  const list = shadow.querySelector<HTMLUListElement>("#echomd-list")!;
+  const feedback = shadow.querySelector<HTMLParagraphElement>("#echomd-feedback")!;
   nameInput.value = `Formulario ${location.host}`;
 
   const listeningDocuments = new Set<Document>();
@@ -48,8 +48,8 @@ export function startLearning(): { ok: boolean; message: string } {
   };
 
   attachDocument(document);
-  shadow.querySelector("#hekate-cancel")!.addEventListener("click", () => close());
-  shadow.querySelector("#hekate-save")!.addEventListener("click", () => void save());
+  shadow.querySelector("#echomd-cancel")!.addEventListener("click", () => close());
+  shadow.querySelector("#echomd-save")!.addEventListener("click", () => void save());
 
   async function save(): Promise<void> {
     if (!nameInput.value.trim() || mappings.size === 0) {
@@ -73,7 +73,7 @@ export function startLearning(): { ok: boolean; message: string } {
     for (const listeningDocument of listeningDocuments) listeningDocument.removeEventListener("click", onClick, true);
     for (const [element, outline] of marked) element.style.outline = outline;
     host.remove();
-    window.__hekateLearnerOpen = false;
+    window.__echomdLearnerOpen = false;
   }
 
   function attachDocument(currentDocument: Document): void {
@@ -129,16 +129,16 @@ function panelMarkup(): string {
       ul { max-height: 112px; margin: 10px 0; padding-left: 22px; overflow: auto; }
       .actions { display: flex; gap: 8px; }
       button { flex: 1; cursor: pointer; font-weight: 700; background: #f4f5ef; }
-      #hekate-save { border-color: #718327; color: #fff; background: #718327; }
-      #hekate-feedback { min-height: 20px; margin: 8px 0; }
+      #echomd-save { border-color: #718327; color: #fff; background: #718327; }
+      #echomd-feedback { min-height: 20px; margin: 8px 0; }
     </style>
     <aside aria-label="Aprender formulario">
       <h1>Aprender formulario</h1>
       <p>Elige una clave y haz clic en su campo. EchoMD nunca enviará el formulario.</p>
-      <label>Nombre del conector<input id="hekate-name" /></label>
-      <label>Clave del payload<select id="hekate-key">${options}</select></label>
-      <ul id="hekate-list" aria-label="Campos asignados"></ul>
-      <p id="hekate-feedback" role="status"></p>
-      <div class="actions"><button id="hekate-cancel" type="button">Cancelar</button><button id="hekate-save" type="button">Guardar</button></div>
+      <label>Nombre del conector<input id="echomd-name" /></label>
+      <label>Clave del payload<select id="echomd-key">${options}</select></label>
+      <ul id="echomd-list" aria-label="Campos asignados"></ul>
+      <p id="echomd-feedback" role="status"></p>
+      <div class="actions"><button id="echomd-cancel" type="button">Cancelar</button><button id="echomd-save" type="button">Guardar</button></div>
     </aside>`;
 }

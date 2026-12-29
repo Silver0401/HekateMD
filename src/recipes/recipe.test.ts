@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyTransforms, conditionMatches, isRecipe, MOTIVO_CONSULTA, widgetApplies, withPortalDefaults } from "./recipe";
+import { applyTransforms, conditionMatches, isRecipe, MOTIVO_CONSULTA, phoneMx, widgetApplies, withPortalDefaults } from "./recipe";
 import { RECIPE_VERSION, type Recipe } from "./types";
 
 const recipe: Recipe = {
@@ -28,11 +28,30 @@ test("valida el formato versionado y rechaza pasos sin fuente", () => {
   assert.equal(isRecipe({ ...recipe, steps: [{ ...recipe.steps[0], source: undefined }] }), false);
 });
 
+test("valida que skipTo sea un ID de un paso posterior", () => {
+  const first = recipe.steps[0]!;
+  const second = { ...first, id: "step-2" };
+  const check = (steps: unknown[]) => isRecipe({ ...recipe, steps });
+  assert.equal(check([{ ...first, skipTo: "step-2" }, second]), true);
+  for (const skipTo of ["", "missing", "step-1", 2, null]) {
+    assert.equal(check([{ ...first, skipTo }, second]), false);
+  }
+  assert.equal(check([first, { ...second, skipTo: "step-1" }]), false);
+});
+
 test("aplica fecha, mayúsculas, sexo y separación de nombre declarativamente", () => {
   assert.equal(applyTransforms("1990-01-02", [{ type: "date", format: "DD/MM/YYYY" }]), "02/01/1990");
   assert.equal(applyTransforms("clínica norte", [{ type: "uppercase" }]), "CLÍNICA NORTE");
   assert.equal(applyTransforms("F", [{ type: "sex-map", female: "female", male: "male", other: "other" }]), "female");
   assert.equal(applyTransforms("Ada Prueba Local", [{ type: "name-part", part: "rest" }]), "Prueba Local");
+});
+
+test("normaliza teléfonos mexicanos con prefijo 52", () => {
+  assert.equal(phoneMx("+52 (81) 1234-5678"), "528112345678");
+  assert.equal(phoneMx("8112345678"), "528112345678");
+  assert.equal(phoneMx("5218112345678"), "528112345678");
+  assert.equal(phoneMx(""), "");
+  assert.equal(applyTransforms("8112345678", [{ type: "phone-10" }]), "528112345678");
 });
 
 test("evalúa condiciones opcionales contra el paciente", () => {

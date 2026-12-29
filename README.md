@@ -1,4 +1,4 @@
-# EchoMD (antes HEKATE)
+# EchoMD
 
 Extensión standalone para Chrome, Manifest V3, que enruta peticiones de aplicaciones clínicas autorizadas hacia formularios abiertos en el navegador. Cronos, Temis y Hermes usan el mismo protocolo; ninguna lógica del router depende de una app específica.
 
@@ -89,7 +89,7 @@ Durante el E2E se copia `dist/` a una carpeta temporal y se añade únicamente `
 5. Elige `/Users/ismaelmc/Documents/hekate/dist`.
 6. Abre el popup de EchoMD y pulsa **Abrir y rellenar demo** para comprobar la instalación.
 
-El manifest incluye una clave pública estable, por lo que la extensión conserva la ID `fimdpeonhpgaffmffbchdlljmgbccnoc` entre builds y PCs. La clave privada está fuera del repositorio en `~/.hekate-keys/hekate.pem` y debe respaldarse de forma segura.
+El manifest incluye una clave pública estable, por lo que la extensión conserva la ID `fimdpeonhpgaffmffbchdlljmgbccnoc` entre builds y PCs. La clave privada está fuera del repositorio en `~/.echomd-keys/echomd.pem` y debe respaldarse de forma segura.
 
 ## Configuración completa con Cronos
 
@@ -175,7 +175,7 @@ const response = await chrome.runtime.sendMessage(EXTENSION_ID, {
     sexo: "other",
     curp: "CURP_DE_PRUEBA_001"
   },
-  token: TOKEN_CONFIGURADO_EN_HEKATE
+  token: TOKEN_CONFIGURADO_EN_ECHOMD
 });
 ```
 
@@ -245,9 +245,9 @@ El conector debe validar antes de tocar el DOM, disparar los eventos que el form
 ## Empaquetar
 
 ```bash
-npm run package
+npm run package:store
 ```
 
-El comando reconstruye la extensión y crea `release/hekate-0.1.0.zip`, listo para cargar en Chrome Web Store. La política publicable está en [PRIVACY.md](./PRIVACY.md). Este repositorio no publica ni sube el paquete automáticamente.
+El comando reconstruye la extensión para tienda (sin el campo `key` del manifest) y crea `release/echomd-store-<versión>.zip`, listo para cargar en Chrome Web Store. `npm run package` genera `release/echomd-<versión>.zip` para pruebas locales. La política publicable está en [PRIVACY.md](./PRIVACY.md). Este repositorio no publica ni sube el paquete automáticamente.
 
 Consulta las razones y alternativas evaluadas en [DECISIONS.md](./DECISIONS.md), el estado actual en [STATUS.md](./STATUS.md) y el historial en [PROGRESS.md](./PROGRESS.md).

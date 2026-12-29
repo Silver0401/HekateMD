@@ -12,7 +12,7 @@ export const defaultTransform: Transform = {
       if (group === "male") return spec.male;
       return spec.other;
     }
-    if (spec.type === "phone-10") return String(value).replace(/\D/g, "").slice(-10);
+    if (spec.type === "phone-mx" || spec.type === "phone-10") return phoneMx(value);
     if (spec.type === "name-part") {
       const parts = String(value).trim().split(/\s+/);
       return spec.part === "first" ? (parts[0] ?? "") : parts.slice(1).join(" ");
@@ -25,6 +25,13 @@ export const defaultTransform: Transform = {
     return spec.format === "YYYY-MM-DD" ? `${yyyy}-${mm}-${dd}` : `${dd}/${mm}/${yyyy}`;
   }
 };
+
+export function phoneMx(raw: unknown): string {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  // Si hay menos de 10 dígitos, también devuelve 52 seguido de los disponibles.
+  return `52${digits.slice(-10)}`;
+}
 
 export function applyTransforms(value: unknown, specs: TransformSpec[] = [], transform: Transform = defaultTransform): unknown {
   return specs.reduce((current, spec) => transform.apply(current, spec), value);
@@ -45,11 +52,14 @@ export function isRecipe(value: unknown): value is Recipe {
   if (!Number.isFinite(value.timeoutMs) || Number(value.timeoutMs) < 100 || Number(value.timeoutMs) > 60_000) return false;
   if (value.autoSave !== undefined && typeof value.autoSave !== "boolean") return false;
   if (typeof value.isDefault !== "boolean" || typeof value.createdAt !== "number" || typeof value.updatedAt !== "number") return false;
-  return Array.isArray(value.steps) && value.steps.length > 0 && value.steps.every(isStep);
+  return Array.isArray(value.steps) && value.steps.length > 0 && value.steps.every(isStep) &&
+    value.steps.every((step: RecipeStep, index: number) => step.skipTo === undefined ||
+      value.steps.slice(index + 1).some((target: RecipeStep) => target.id === step.skipTo));
 }
 
 function isStep(value: unknown): boolean {
   if (!record(value) || typeof value.id !== "string" || !["click", "set", "checkpoint"].includes(String(value.action)) || typeof value.label !== "string") return false;
+  if (value.skipTo !== undefined && (typeof value.skipTo !== "string" || !value.skipTo)) return false;
   if (!selectors(value.selectors) || (value.frameSelectors !== undefined && !selectors(value.frameSelectors))) return false;
   if (!record(value.page) || typeof value.page.origin !== "string" || typeof value.page.path !== "string") return false;
   if (value.action === "click" || value.action === "checkpoint") return value.source === undefined && value.widget === undefined;
@@ -64,7 +74,7 @@ function isStep(value: unknown): boolean {
 }
 
 function isTransform(value: unknown): boolean {
-  if (!record(value) || !["date", "uppercase", "sex-map", "name-part", "phone-10"].includes(String(value.type))) return false;
+  if (!record(value) || !["date", "uppercase", "sex-map", "name-part", "phone-mx", "phone-10"].includes(String(value.type))) return false;
   if (value.type === "date") return ["YYYY-MM-DD", "DD/MM/YYYY"].includes(String(value.format));
   if (value.type === "name-part") return ["first", "rest"].includes(String(value.part));
   if (value.type === "sex-map") return [value.female, value.male, value.other].every((item) => typeof item === "string");

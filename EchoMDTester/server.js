@@ -1,6 +1,6 @@
-// HekateTester: imita SOM_Plus (ASP.NET WebForms) para probar HEKATE en local.
+// EchoMDTester: imita SOM_Plus (ASP.NET WebForms) para probar EchoMD en local.
 // Flujo real que copia:
-//  Inicio → ORIENTACIÓN MEDICA (input.dropbtn) → PACIENTE → buscador (Nombre, Apellidos,
+//  El flujo entra directamente al buscador (Nombre, Apellidos,
 //  Fecha con calendario año→mes→día, #imgBuscar, #MainContent_imgNuevo) → tarjetas de resultado.
 //   · Tarjeta sin avisos (tiene monedero) → ConsultaMedica → sección Consulta.
 //   · Paciente nuevo → modal «Consulta Médica» → datos básicos → aviso de privacidad (Imprimir
@@ -21,14 +21,17 @@ const P = "ctl00$MainContent$";
 const ID = "ctl00_MainContent_";
 const BASE = "/SOM_Plus/Paginas";
 const CONSULTA = SECTIONS.findIndex((section) => section.id === "consulta");
+const APP = SECTIONS.findIndex((section) => section.id === "app");
 
 let pacientes = [];
 // Respuesta del Monedero del Ahorro al capturarlo en Identificación (panel /tester).
 let respuestaMonedero = "valido";
 // cliente = el modal sale sin recargar; postback = SOM recarga la página (AutoPostBack) y la pinta con el modal abierto.
 let modoMonedero = process.env.MONEDERO_POSTBACK === "1" ? "postback" : "cliente";
-// Si HEKATE pulsara el «Salir» del encabezado (cerrar sesión), queda registrado aquí.
+let modoAntecedentes = "app";
+// Si EchoMD pulsara el «Salir» del encabezado (cerrar sesión), queda registrado aquí.
 let sesionCerrada = false;
+const permitirTelefonos = [];
 const monederoValido = (valor) => respuestaMonedero === "valido" && /^[0-9]{8,16}$/.test(String(valor ?? "").trim());
 const MSG_MONEDERO = { ok: "Monedero válido", no: "El Monedero del Ahorro no corresponde a los datos del paciente." };
 let siguienteId = 1;
@@ -45,6 +48,7 @@ function sembrar() {
   for (const key of Object.keys(visitas)) delete visitas[key];
   altas.clear();
   bitacora.length = 0;
+  permitirTelefonos.length = 0;
   for (const seed of SEED) crearPaciente({ ...seed, origen: "semilla" });
 }
 
@@ -84,19 +88,30 @@ app.post(`${BASE}/BuscarPaciente.aspx`, lento, (req, res) => {
   if (body.__EVENTTARGET === `${P}btnConsultaMedica`) {
     // «Permitir sin MDA» → modal de servicio → «Consulta Médica»: abre la consulta sin monedero.
     const paciente = pacientes.find((item) => item.id === body.__EVENTARGUMENT);
-    if (!paciente || paciente.estado !== "permitir") return res.send(buscador({ valores, resultados: buscar(valores), error: "Es necesario registrar el Monedero del Ahorro para continuar." }));
-    iniciarVisita(paciente.id, CONSULTA);
+    if (!paciente || paciente.estado !== "permitir" || !permitirTelefonos.some((item) => item.pac === paciente.id)) return res.send(buscador({ valores, resultados: buscar(valores), error: "Es necesario registrar el Monedero del Ahorro para continuar." }));
+    iniciarVisita(paciente.id, modoAntecedentes === "app" ? APP : CONSULTA);
     return res.redirect(303, `${BASE}/HistoriaClinica.aspx?pac=${paciente.id}`);
+  }
+
+  if (body.__EVENTTARGET === `${P}btnPermiteMDAEnviar`) {
+    const paciente = pacientes.find((item) => item.id === body[`${P}hdnPermitirMDA`]);
+    const telefono = String(body[`${P}txtPermiteMDATelefono`] ?? "").trim();
+    const confirmar = String(body[`${P}txtPermiteMDATelefonoConfirmar`] ?? "").trim();
+    if (!paciente || !telefono || telefono !== confirmar) {
+      return res.send(buscador({ valores, resultados: buscar(valores), error: "Los teléfonos no coinciden o están vacíos.", permitirMda: { pacienteId: paciente?.id ?? "" } }));
+    }
+    permitirTelefonos.push({ at: new Date().toISOString(), pac: paciente.id, telefono });
+    return res.send(buscador({ valores, resultados: buscar(valores), permitirMda: { pacienteId: paciente.id, enviado: true } }));
   }
 
   const consulta = Object.keys(body).map((key) => /^ctl00\$MainContent\$lvResultado\$ctrl(\d+)\$imgConsulta\.x$/.exec(key)).find(Boolean);
   if (consulta) {
     const paciente = pacientes.find((item) => item.id === body[`${P}lvResultado$ctrl${consulta[1]}$hdnId`]);
     if (!paciente) return res.send(buscador({ valores, mensaje: "El paciente ya no existe." }));
-    if (paciente.estado !== "monedero") {
+    if (paciente.estado !== "monedero" && !(paciente.estado === "permitir" && permitirTelefonos.some((item) => item.pac === paciente.id))) {
       return res.send(buscador({ valores, resultados: buscar(valores), error: "Es necesario registrar el Monedero del Ahorro para continuar." }));
     }
-    iniciarVisita(paciente.id, CONSULTA);
+    iniciarVisita(paciente.id, modoAntecedentes === "app" ? APP : CONSULTA);
     return res.redirect(303, `${BASE}/HistoriaClinica.aspx?pac=${paciente.id}`);
   }
 
@@ -219,11 +234,17 @@ app.post("/tester/monedero", (req, res) => {
   if (req.is("application/json") || req.query.json) return res.json({ ok: true, respuestaMonedero, modoMonedero });
   res.redirect(303, "/tester");
 });
-app.get("/api/estado", (_req, res) => res.json({ pacientes, progreso, visitas, bitacora, respuestaMonedero, modoMonedero, sesionCerrada }));
+app.post("/tester/antecedentes", (req, res) => {
+  if (["app", "consulta"].includes(req.body.modo)) modoAntecedentes = req.body.modo;
+  if (req.is("application/json") || req.query.json) return res.json({ ok: true, modoAntecedentes });
+  res.redirect(303, "/tester");
+});
+app.get("/api/estado", (_req, res) => res.json({ pacientes, progreso, visitas, bitacora, permitirTelefonos, respuestaMonedero, modoMonedero, modoAntecedentes, sesionCerrada }));
 app.post("/api/pacientes", (req, res) => res.json(crearPaciente({ ...req.body, origen: "api" })));
 app.post("/api/reiniciar", (req, res) => {
   sembrar();
   respuestaMonedero = "valido";
+  modoAntecedentes = "app";
   sesionCerrada = false;
   if (req.is("application/json") || req.query.json) return res.json({ ok: true });
   res.redirect(303, "/tester");
@@ -231,7 +252,7 @@ app.post("/api/reiniciar", (req, res) => {
 
 app.listen(PORT, HOST, () => {
   const lan = Object.values(os.networkInterfaces()).flat().find((item) => item && item.family === "IPv4" && !item.internal)?.address;
-  console.info(`HekateTester listo:\n  local: http://localhost:${PORT}${BASE}/Inicio.aspx`);
+  console.info(`EchoMDTester listo:\n  local: http://localhost:${PORT}${BASE}/Inicio.aspx`);
   const local = `${os.hostname().replace(/\.local$/, "")}.local`;
   console.info(`  Recomendada (no cambia entre redes, http no seguro como SOM_Plus): http://${local}:${PORT}${BASE}/Inicio.aspx`);
   if (lan) console.info(`  LAN (cambia con la red): http://${lan}:${PORT}${BASE}/Inicio.aspx`);
@@ -274,7 +295,7 @@ function svg(body) {
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${body}</svg>`)}`;
 }
 
-function buscador({ valores = {}, resultados, error, mensaje, alta }) {
+function buscador({ valores = {}, resultados, error, mensaje, alta, permitirMda }) {
   const campo = (name, label, value, extra = "") => `<tr><td class="lbl">${label}:</td><td><input type="text" name="${P}${name}" id="MainContent_${name}" value="${escape(value ?? "")}" size="30" ${extra}></td></tr>`;
   const tarjetas = resultados === undefined ? "" : resultados.length
     ? resultados.map(tarjeta).join("")
@@ -304,6 +325,16 @@ function buscador({ valores = {}, resultados, error, mensaje, alta }) {
         <input type="button" id="MainContent_btnSignos" value="Toma de signos" disabled>
         <input type="button" id="MainContent_btnCancelarServicio" value="Cancelar" onclick="hkCerrar('mdlServicio')"></p></div></div>
 
+      <div class="overlay" id="mdlPermitirMDA" ${permitirMda ? "" : "hidden"}><div class="modal"><h3>Permitir sin MDA</h3>
+        <p>Confirma el teléfono del paciente para enviar el mensaje.</p>
+        <input type="hidden" name="${P}hdnPermitirMDA" value="${escape(permitirMda?.pacienteId ?? "")}">
+        <table><tr><td class="lbl">Teléfono:</td><td><input type="text" name="${P}txtPermiteMDATelefono" id="MainContent_txtPermiteMDATelefono"></td></tr>
+          <tr><td class="lbl">Confirmar:</td><td><input type="text" name="${P}txtPermiteMDATelefonoConfirmar" id="MainContent_txtPermiteMDATelefonoConfirmar"></td></tr></table>
+        <p class="error" id="permiteMDAError">${permitirMda && !permitirMda.enviado ? escape(error ?? "") : ""}</p>
+        <p class="ok">${permitirMda?.enviado ? "Mensaje enviado satisfactoriamente" : ""}</p>
+        <p><input type="button" id="btnPermiteMDAEnviar" value="Enviar" onclick="hkPermiteMDAEnviar()">
+          <input type="button" id="MainContent_btnCerrarModalAlertaPermiteMDA" value="Cerrar" ${permitirMda?.enviado ? "" : "disabled"} onclick="hkCerrar('mdlPermitirMDA')"></p></div></div>
+
       <div class="overlay" id="mdlDatosBasicos" hidden><div class="modal"><h3>Paciente nuevo</h3>
         <table>
           ${campo("txtAltaNombre", "Nombre")}
@@ -325,7 +356,14 @@ function buscador({ valores = {}, resultados, error, mensaje, alta }) {
     <script src="/SOM_Plus/Scripts/calendario.js"></script>
     <script>
       function __doPostBack(target, argument) { var f = document.getElementById('aspnetForm'); f.__EVENTTARGET.value = target; f.__EVENTARGUMENT.value = argument; f.submit(); }
-      function hkPermitir(id) { document.getElementById('MainContent_hdnPermitir').value = id; hkShow('mdlServicio'); }
+      function hkPermitir(id) { document.querySelector('[name="${P}hdnPermitirMDA"]').value = id; hkShow('mdlPermitirMDA'); }
+      function hkPermiteMDAEnviar() {
+        var a = document.getElementById('MainContent_txtPermiteMDATelefono').value.trim();
+        var b = document.getElementById('MainContent_txtPermiteMDATelefonoConfirmar').value.trim();
+        if (!a || a !== b) { document.getElementById('permiteMDAError').textContent = 'Los teléfonos no coinciden o están vacíos.'; return; }
+        document.getElementById('aspnetForm').__EVENTTARGET.value = '${P}btnPermiteMDAEnviar';
+        document.getElementById('aspnetForm').submit();
+      }
       function hkServicio() {
         var permitir = document.getElementById('MainContent_hdnPermitir').value;
         hkCerrar('mdlServicio');
@@ -493,6 +531,9 @@ function panel() {
       <select name="respuesta" onchange="this.form.submit()">${["valido", "rechazado"].map((r) => `<option value="${r}" ${r === respuestaMonedero ? "selected" : ""}>${r === "valido" ? "Monedero válido" : "Rechazado (no corresponde al paciente)"}</option>`).join("")}</select></form>
     <form method="post" action="/tester/monedero" class="inline"> · Validación:
       <select name="modo" onchange="this.form.submit()">${["cliente", "postback"].map((m) => `<option value="${m}" ${m === modoMonedero ? "selected" : ""}>${m === "cliente" ? "modal sin recargar" : "postback (recarga la página)"}</option>`).join("")}</select></form>
+    <h3>Antecedentes</h3>
+    <form method="post" action="/tester/antecedentes">Al abrir una consulta existente, comenzar en:
+      <select name="modo" onchange="this.form.submit()"><option value="app" ${modoAntecedentes === "app" ? "selected" : ""}>Antecedentes</option><option value="consulta" ${modoAntecedentes === "consulta" ? "selected" : ""}>Consulta</option></select></form>
     <h3>Agregar paciente</h3>
     <form method="post" action="/tester/paciente"><input name="nombre" placeholder="Nombre(s)" required> <input name="apPaterno" placeholder="Apellido paterno" required> <input name="apMaterno" placeholder="Apellido materno"> <input name="fechaNac" type="date" required>
       <select name="estado"><option>monedero</option><option>permitir</option><option>forzado</option></select> <button>Agregar</button></form>

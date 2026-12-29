@@ -11,6 +11,7 @@ export type InternalMessage =
   | { type: "replay:start"; recipeId: string; payload?: Record<string, unknown>; patientId?: string; tabId?: number }
   | { type: "replay:resume"; tabId: number }
   | { type: "replay:status"; tabId: number }
+  | { type: "replay:abort"; tabId: number }
   | { type: "replay:progress"; next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string; blocked?: string | null }
   | { type: "replay:finish"; aborted?: boolean }
   | { type: "replay:switch"; recipeId: string; next: number; flow: ReplayFlow }

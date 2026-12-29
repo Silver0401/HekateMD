@@ -34,7 +34,7 @@ test("el relay reenvía solo acciones permitidas a rutas fijas de Cronos", () =>
   const relay = loadRelay("https://cronos.example/", { status: 200, body: "[]" });
   assert.deepEqual(relay.post({ action: "list", token: "tok" }), { ok: true, status: 200, data: [] });
   relay.post({ action: "detail", token: "tok", id: "507f1f77bcf86cd799439011" });
-  relay.post({ action: "redeem", code: "hekate01", name: "PC" });
+  relay.post({ action: "redeem", code: "echomd01", name: "PC" });
   assert.deepEqual(relay.calls.map((call) => [call.options.method, call.url]), [
     ["get", "https://cronos.example/hekate-data"],
     ["get", "https://cronos.example/hekate-data/507f1f77bcf86cd799439011"],
@@ -42,7 +42,7 @@ test("el relay reenvía solo acciones permitidas a rutas fijas de Cronos", () =>
   ]);
   assert.equal(relay.calls[0]!.options.headers["x-hekate-token"], "tok");
   assert.equal(relay.calls[2]!.options.headers["x-hekate-token"], undefined);
-  assert.deepEqual(JSON.parse(relay.calls[2]!.options.payload), { action: "redeem", code: "HEKATE01", name: "PC" });
+  assert.deepEqual(JSON.parse(relay.calls[2]!.options.payload), { action: "redeem", code: "ECHOMD01", name: "PC" });
 
   assert.equal(relay.post({ action: "detail", token: "tok", id: "../users" }).status, 400);
   assert.equal(relay.post({ action: "remove", token: "tok" }).status, 400);

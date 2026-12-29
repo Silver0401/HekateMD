@@ -30,7 +30,7 @@ const DEMO_PAYLOAD = {
   }
 };
 
-declare const __HEKATE_BUILD__: string;
+declare const __ECHOMD_BUILD__: string;
 const LAST_FILL_KEY = "last-fill-result";
 
 chrome.runtime.onMessageExternal.addListener((message: unknown, sender, sendResponse) => {
@@ -94,7 +94,7 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
   try {
     switch (message.type) {
       case "router:status":
-        return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)), lastFill: await getLastFill(), build: __HEKATE_BUILD__ };
+        return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)), lastFill: await getLastFill(), build: __ECHOMD_BUILD__ };
       case "auth:list":
         return { ok: true, apps: await Promise.all(APP_IDS.map(getAuthStatus)) };
       case "auth:set":
@@ -162,15 +162,22 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
         return startReplay(message.recipeId, message.payload, message.patientId, message.tabId);
       case "replay:resume":
         return resumeReplay(message.tabId);
+      case "replay:abort":
+        await serial(() => chrome.storage.session.remove(replayKey(message.tabId)));
+        await Promise.race([
+          chrome.tabs.sendMessage(message.tabId, { type: "replay:abort" }, { frameId: 0 }).catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 3_000))
+        ]);
+        return { ok: true };
       case "page:click": {
         if (senderTab === undefined) return { ok: false };
         const [result] = await chrome.scripting.executeScript({
           target: { tabId: senderTab, frameIds: [sender.frameId ?? 0] },
           world: "MAIN",
           func: (token: string) => {
-            const element = document.querySelector<HTMLElement>(`[data-hekate-click="${token}"]`);
+            const element = document.querySelector<HTMLElement>(`[data-echomd-click="${token}"]`);
             if (!element) return false;
-            element.removeAttribute("data-hekate-click");
+            element.removeAttribute("data-echomd-click");
             element.click();
             return true;
           },
@@ -243,6 +250,7 @@ async function handleInternal(message: unknown, sender: chrome.runtime.MessageSe
 
 /* ---------- Portales autorizados: content script en cada recarga ---------- */
 
+// Persisted Chrome scripting ID: changing it would leave prior installations registered under the old ID.
 const PORTAL_SCRIPT_ID = "hekate-portales";
 const API_HOSTS = new Set([
   "cronos-backend-production.up.railway.app",
@@ -314,14 +322,17 @@ async function getReplay(tabId: number): Promise<ReplayState | null> {
 async function hello(tabId: number): Promise<HelloResponse> {
   const recording = await getRecording(tabId);
   if (recording) return { recording: { count: recording.steps.length } };
-  const state = await getReplay(tabId);
+  let state = await getReplay(tabId);
   if (!state) return {};
-  const recipe = await getRecipe(state.recipeId);
+  const clinic = await clinicPayload();
+  const current = await getReplay(tabId);
+  if (!current || current.startedAt !== state.startedAt || current.patientId !== state.patientId) return {};
+  state = current;
+  const recipe = await getRecipe(current.recipeId);
   if (!recipe) {
     await chrome.storage.session.remove(replayKey(tabId));
     return {};
   }
-  const clinic = await clinicPayload();
   if (!clinic || clinic.patientId !== state.patientId) {
     return { replayBlocked: { message: "EchoMD pausó el registro: abre «Pacientes de Cronos» con el mismo paciente y pulsa «Continuar registro» en el ícono de EchoMD." } };
   }
@@ -365,12 +376,12 @@ async function startReplay(recipeId: string, payload?: Record<string, unknown>, 
   return runOnTab(tab.id, recipe, state, data.payload);
 }
 
-/** Flujo SOM: arranca «Buscar» en cualquier pantalla del portal (el menú está en todas). */
+/** Flujo SOM: arranca con el buscador de pacientes ya abierto. */
 async function startFlow(payload: Record<string, unknown>, patientId: string, tabId?: number): Promise<unknown> {
   await syncPortalScriptsSerial();
   const flow = await getSomFlow();
   const recipe = await getRecipe(flow.buscarId);
-  if (!recipe || !(await getRecipe(flow.nuevoId)) || !(await getRecipe(flow.subsecuenteId))) {
+  if (!recipe || !(await getRecipe(flow.nuevoId)) || !(await getRecipe(flow.permitirId ?? "builtin:som-permitir")) || !(await getRecipe(flow.subsecuenteId))) {
     return { ok: false, message: "Falta alguno de los recorridos del flujo de Farmacias del Ahorro." };
   }
   // Solo en un origen que el usuario habilitó a mano («Habilitar para este sitio»): la ruta /SOM_Plus/ sola no basta.
@@ -459,6 +470,8 @@ async function resumeReplay(tabId: number): Promise<unknown> {
 async function runOnTab(tabId: number, recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<unknown> {
   let result: SegmentResult;
   try {
+    const current = await getReplay(tabId);
+    if (!current || current.startedAt !== state.startedAt) return { ok: false, message: "Registro abortado." };
     result = await sendToTab(tabId, { type: "replay:run", recipe, state, payload }) as SegmentResult;
   } catch (error) {
     if (/message (port|channel) closed|back\/forward cache/i.test(error instanceof Error ? error.message : String(error))) {
@@ -615,10 +628,10 @@ function isInternalMessage(value: unknown): value is InternalMessage {
     case "flow:start":
       return isObject(message.payload) && typeof message.patientId === "string" && (message.tabId === undefined || isTab(message.tabId));
     case "replay:switch":
-      return typeof message.recipeId === "string" && isTab(message.next) && isObject(message.flow) && ["buscar", "nuevo", "subsecuente"].includes(String((message.flow as Record<string, unknown>).stage));
+      return typeof message.recipeId === "string" && isTab(message.next) && isObject(message.flow) && ["buscar", "nuevo", "permitir", "subsecuente"].includes(String((message.flow as Record<string, unknown>).stage));
     case "replay:start":
       return typeof message.recipeId === "string" && (message.payload === undefined || isObject(message.payload)) && (message.patientId === undefined || typeof message.patientId === "string") && (message.tabId === undefined || isTab(message.tabId));
-    case "replay:resume": case "replay:status": case "rec:start": case "rec:resume": case "rec:status":
+    case "replay:resume": case "replay:status": case "replay:abort": case "rec:start": case "rec:resume": case "rec:status":
       return isTab(message.tabId);
     case "replay:progress":
       return (message.next === undefined || isTab(message.next)) && (message.review === undefined || isObject(message.review)) && (message.fields === undefined || isObject(message.fields))

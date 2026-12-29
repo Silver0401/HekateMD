@@ -10,7 +10,7 @@ Personal clínico y administrativo que trabaja en Cronos, Temis o Hermes y neces
 
 ## Propósito del producto
 
-HEKATE es un router local de automatizaciones entre aplicaciones clínicas autorizadas y sistemas web de destino. Su éxito consiste en reducir captura duplicada, mantener una integración desacoplada de cada sistema origen y hacer visible si una operación fue ejecutada, rechazada o requiere intervención.
+EchoMD es un router local de automatizaciones entre aplicaciones clínicas autorizadas y sistemas web de destino. Su éxito consiste en reducir captura duplicada, mantener una integración desacoplada de cada sistema origen y hacer visible si una operación fue ejecutada, rechazada o requiere intervención.
 
 ## Personalidad de marca
 

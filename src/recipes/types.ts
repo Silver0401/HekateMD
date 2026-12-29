@@ -18,7 +18,9 @@ export type TransformSpec =
   | { type: "uppercase" }
   | { type: "sex-map"; female: string; male: string; other: string }
   | { type: "name-part"; part: "first" | "rest" }
-  /** Solo dígitos, los últimos 10 (quita +52, espacios y guiones). */
+  /** Prefijo 52 y los últimos 10 dígitos, sin símbolos. */
+  | { type: "phone-mx" }
+  /** legado: ahora también antepone 52 */
   | { type: "phone-10" };
 
 export interface StepCondition {
@@ -44,6 +46,8 @@ export interface RecipeStep {
   fallback?: string;
   /** Si Cronos no trae el dato, se pregunta en pantalla en vez de dejarlo vacío (p. ej. teléfono del SMS). */
   askIfMissing?: boolean;
+  /** ID de un paso posterior al que se puede saltar. */
+  skipTo?: string;
 }
 
 export interface DateWidget {

@@ -8,7 +8,7 @@ import {
   type CronosEnvironment
 } from "./session-store";
 
-export interface HekatePatientSummary {
+export interface EchoMDPatientSummary {
   id: string;
   luid: string;
   fullName: string;
@@ -27,8 +27,8 @@ export interface HekatePatientSummary {
   hospitalIds?: { cardId?: string; bedNum?: string; fileId?: string };
 }
 
-export interface HekatePatientDetail {
-  patient: HekatePatientSummary;
+export interface EchoMDPatientDetail {
+  patient: EchoMDPatientSummary;
   doctor: { name: string; cedula?: string; institute?: string };
   latestNote: null | {
     id: string;
@@ -51,6 +51,13 @@ export interface HekatePatientDetail {
       dosage: string;
       course: string;
     }>;
+  }>;
+  studyRequests?: Array<{
+    id: string;
+    requestedAt?: string;
+    recordId?: string;
+    diagnosisId?: string;
+    studies: Array<{ name: string; observations: string }>;
   }>;
 }
 
@@ -162,5 +169,5 @@ async function cronosRequest(request: { action: "list" } | { action: "detail"; i
   }
 }
 
-export const listCronosPatients = (): Promise<HekatePatientSummary[]> => cronosRequest({ action: "list" });
-export const getCronosPatient = (id: string): Promise<HekatePatientDetail> => cronosRequest({ action: "detail", id });
+export const listCronosPatients = (): Promise<EchoMDPatientSummary[]> => cronosRequest({ action: "list" });
+export const getCronosPatient = (id: string): Promise<EchoMDPatientDetail> => cronosRequest({ action: "detail", id });

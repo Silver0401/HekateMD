@@ -1,0 +1,13 @@
+{
+  "name": "echomd-tester",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Portal clínico de prueba estilo SOM_Plus (WebForms) para probar EchoMD en local. Sin base de datos: todo en memoria.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

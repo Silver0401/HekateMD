@@ -16,7 +16,7 @@ const RELAY_URL_KEY = "cronos-relay-url";
 const BUILTIN_DETAILS: Record<string, string> = {
   "builtin:som-buscar": "Busca en el SOM por nombre, apellidos y fecha de nacimiento",
   "builtin:som-nuevo": "Alta completa: datos, teléfono, antecedentes, exploración y diagnóstico",
-  "builtin:som-subsecuente": "Consulta de un paciente que ya existe en el SOM"
+  "builtin:som-subsecuente": "Consulta de un paciente existente, con antecedentes cuando están disponibles"
 };
 
 const feedback = document.querySelector<HTMLParagraphElement>("#feedback")!;
@@ -70,12 +70,12 @@ async function linkCronos(event: SubmitEvent): Promise<void> {
   }
 }
 
-declare const __HEKATE_DEFAULT_RELAY_URL__: string;
+declare const __ECHOMD_DEFAULT_RELAY_URL__: string;
 
 async function restoreRelayUrl(): Promise<void> {
   const saved = (await chrome.storage.local.get(RELAY_URL_KEY))[RELAY_URL_KEY];
   // La última URL usada gana; si no hay, la precargada en el build.
-  const value = typeof saved === "string" && saved ? saved : __HEKATE_DEFAULT_RELAY_URL__;
+  const value = typeof saved === "string" && saved ? saved : __ECHOMD_DEFAULT_RELAY_URL__;
   if (value) document.querySelector<HTMLInputElement>('#cronos-link-form [name="relayUrl"]')!.value = value;
 }
 
@@ -270,7 +270,7 @@ function showError(error: unknown): void {
  *   const url = URL.createObjectURL(blob);
  *   const link = document.createElement("a");
  *   link.href = url;
- *   link.download = "hekate-conectores.json";
+ *   link.download = "echomd-conectores.json";
  *   link.click();
  *   URL.revokeObjectURL(url);
  * }

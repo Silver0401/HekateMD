@@ -1,4 +1,5 @@
 import { dispatchEvents, setNativeValue } from "../connectors/learned-fill";
+import { ReplayAborted, assertReplayRunning } from "./run-control";
 
 /**
  * Opera el calendario de un campo de fecha que no acepta teclado (SOM_Plus):
@@ -7,6 +8,7 @@ import { dispatchEvents, setNativeValue } from "../connectors/learned-fill";
  * coopera, escribe la fecha directo en el formato grabado como respaldo.
  */
 export async function fillDatePicker(input: HTMLInputElement, isoDate: string, format: "DD/MM/YYYY" | "YYYY-MM-DD" = "DD/MM/YYYY"): Promise<"calendario" | "directo"> {
+  assertReplayRunning();
   const [year, month, day] = isoDate.split("-").map(Number) as [number, number, number];
   const doc = input.ownerDocument;
 
@@ -36,7 +38,8 @@ export async function fillDatePicker(input: HTMLInputElement, isoDate: string, f
     await pickYear(doc, before, input, year);
     await pickFirst(doc, before, input, monthNames(month), 1_500, false, true);
     await pickFirst(doc, before, input, [String(day), String(day).padStart(2, "0")], 2_000, true, false);
-  } catch {
+  } catch (error) {
+    if (error instanceof ReplayAborted) throw error;
     // Respaldo abajo.
   }
   await sleep(300);
@@ -73,6 +76,7 @@ function openerFor(input: HTMLInputElement): HTMLElement | null {
 async function pickYear(doc: Document, before: Set<Element>, input: HTMLInputElement, year: number): Promise<void> {
   let zoomOuts = 0;
   for (let attempt = 0; attempt < 40; attempt += 1) {
+    assertReplayRunning();
     const cell = findText(doc, before, input, [String(year)], false);
     if (cell) {
       press(cell);
@@ -109,6 +113,7 @@ async function pickYear(doc: Document, before: Set<Element>, input: HTMLInputEle
 async function pickFirst(doc: Document, before: Set<Element>, input: HTMLInputElement, candidates: string[], timeoutMs: number, isDay: boolean, optional: boolean): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
+    assertReplayRunning();
     const cell = findText(doc, before, input, candidates, isDay);
     if (cell) {
       press(cell);
@@ -152,7 +157,7 @@ function findNav(doc: Document, before: Set<Element>, input: HTMLInputElement, d
 
 /** Elementos visibles que no lo eran antes de abrir el calendario. */
 function fresh(doc: Document, before: Set<Element>, input: HTMLInputElement): HTMLElement[] {
-  return visibleElements(doc).filter((element) => !before.has(element) && element !== input && !element.closest("[id^=hekate-]")) as HTMLElement[];
+  return visibleElements(doc).filter((element) => !before.has(element) && element !== input && !element.closest("[id^=echomd-]")) as HTMLElement[];
 }
 
 function freshSelects(doc: Document, before: Set<Element>): HTMLSelectElement[] {
@@ -191,6 +196,7 @@ function normalize(value: string): string {
 }
 
 function press(element: Element): void {
+  assertReplayRunning();
   const view = element.ownerDocument.defaultView!;
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
     element.dispatchEvent(type.startsWith("pointer")

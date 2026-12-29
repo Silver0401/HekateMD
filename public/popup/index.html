@@ -60,6 +60,7 @@
         </div>
         <p class="hint">Deja abiertas esta pestaña y la de Pacientes de Cronos. EchoMD guarda cada sección sola y se detiene en «Agregar medicamento».</p>
         <button id="resume-replay" class="text-button" type="button">¿Se quedó parado? Continuar registro</button>
+        <button class="danger-button abort-replay" type="button">Abortar registro</button><p class="abort-error" role="alert"></p>
       </section>
 
       <!-- Registro detenido: el aviso de fallo está abierto en el portal -->
@@ -72,6 +73,14 @@
           <span>Resuélvelo en el portal con el aviso de EchoMD (Reintentar, Saltar o Abortar).</span>
         </div>
         <button id="go-portal" class="primary big" type="button">Continuar registro</button>
+        <button class="danger-button abort-replay" type="button">Abortar registro</button><p class="abort-error" role="alert"></p>
+      </section>
+
+      <section id="step-aborted" class="step" hidden>
+        <span class="eyebrow danger">Registro abortado</span>
+        <h1>Registro abortado</h1>
+        <p>EchoMD ya no hará más cambios. Lo que el portal ya guardó se conserva: revísalo antes de volver a empezar.</p>
+        <button id="open-clinic-aborted" class="primary big" type="button">Ver pacientes</button>
       </section>
 
       <!-- Grabación en curso -->
@@ -85,7 +94,7 @@
       <details id="status-details" class="status-details">
         <summary>Versión y estado <svg class="icon" width="16" height="16"><use href="#i-chev" /></svg></summary>
         <dl>
-          <dt>Versión</dt><dd id="hekate-version"></dd>
+          <dt>Versión</dt><dd id="echomd-version"></dd>
           <dt>Estado</dt><dd><span id="status-indicator" class="indicator">Verificando</span></dd>
           <dt>Cronos</dt><dd id="cronos-status">…</dd>
           <dt id="report-label" hidden>Último llenado</dt>

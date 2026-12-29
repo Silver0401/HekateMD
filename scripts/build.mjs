@@ -37,20 +37,24 @@ if (store) {
   );
 }
 
-// URL del relay precargada en Opciones. Vive en hekate.local.json (ignorado por git:
-// el repo es público) o en HEKATE_RELAY_URL. Sin ella, el campo queda vacío.
-let defaultRelayUrl = process.env.HEKATE_RELAY_URL ?? "";
+// URL del relay precargada en Opciones. Vive en echomd.local.json (ignorado por git:
+// el repo es público) o en ECHOMD_RELAY_URL. Conserva el nombre anterior como respaldo.
+let defaultRelayUrl = process.env.ECHOMD_RELAY_URL ?? process.env.HEKATE_RELAY_URL ?? "";
 if (!defaultRelayUrl) {
   try {
-    defaultRelayUrl = JSON.parse(await readFile("hekate.local.json", "utf8")).relayUrl ?? "";
+    defaultRelayUrl = JSON.parse(await readFile("echomd.local.json", "utf8")).relayUrl ?? "";
   } catch {
-    // Sin archivo local: build sin URL precargada.
+    try {
+      defaultRelayUrl = JSON.parse(await readFile("hekate.local.json", "utf8")).relayUrl ?? "";
+    } catch {
+      // Sin archivo local: build sin URL precargada.
+    }
   }
 }
 if (defaultRelayUrl && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(defaultRelayUrl)) {
-  throw new Error("hekate.local.json: relayUrl debe ser https://script.google.com/macros/s/…/exec");
+  throw new Error("echomd.local.json: relayUrl debe ser https://script.google.com/macros/s/…/exec");
 }
-if (store && !defaultRelayUrl) console.warn("Aviso: build de tienda sin URL de Apps Script precargada (falta hekate.local.json).");
+if (store && !defaultRelayUrl) console.warn("Aviso: build de tienda sin URL de Apps Script precargada (falta echomd.local.json).");
 
 // Sello visible en el popup para saber qué build está cargado.
 const { execSync } = await import("node:child_process");
@@ -74,7 +78,7 @@ const build = await context({
   outdir: "dist",
   sourcemap: watch,
   target: "chrome120",
-  define: { __HEKATE_DEFAULT_RELAY_URL__: JSON.stringify(defaultRelayUrl), __HEKATE_BUILD__: JSON.stringify(buildStamp) }
+  define: { __ECHOMD_DEFAULT_RELAY_URL__: JSON.stringify(defaultRelayUrl), __ECHOMD_BUILD__: JSON.stringify(buildStamp) }
 });
 
 if (watch) {

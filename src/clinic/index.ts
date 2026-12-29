@@ -1,16 +1,17 @@
 import "../ui.css";
 import "./styles.css";
-import { getCronosPatient, listCronosPatients, type HekatePatientDetail, type HekatePatientSummary } from "../cronos/client";
+import { getCronosPatient, listCronosPatients, type EchoMDPatientDetail, type EchoMDPatientSummary } from "../cronos/client";
 import { getCronosSession } from "../cronos/session-store";
 import { sexGroup } from "../recipes/options";
+import { phoneMx } from "../recipes/recipe";
 
 const patientsElement = document.querySelector<HTMLUListElement>("#patients")!;
 const detailElement = document.querySelector<HTMLElement>("#detail")!;
 const statusElement = document.querySelector<HTMLParagraphElement>("#clinic-status")!;
 const countElement = document.querySelector<HTMLSpanElement>("#patients-count")!;
 const printArea = document.querySelector<HTMLElement>("#print-area")!;
-let patients: HekatePatientSummary[] = [];
-let detail: HekatePatientDetail | null = null;
+let patients: EchoMDPatientSummary[] = [];
+let detail: EchoMDPatientDetail | null = null;
 
 void loadPatients();
 document.querySelector("#refresh")!.addEventListener("click", () => void loadPatients());
@@ -52,7 +53,7 @@ function showLinkPrompt(): void {
   detailElement.querySelector("#go-link")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
 }
 
-function patientButton(patient: HekatePatientSummary): HTMLLIElement {
+function patientButton(patient: EchoMDPatientSummary): HTMLLIElement {
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
@@ -79,7 +80,7 @@ async function loadDetail(id: string, button: HTMLButtonElement): Promise<void> 
   }
 }
 
-async function renderDetail(value: HekatePatientDetail): Promise<void> {
+async function renderDetail(value: EchoMDPatientDetail): Promise<void> {
   const patient = value.patient;
   const female = sexGroup(patient.sex) === "female";
   const facts = [
@@ -104,10 +105,10 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
         <span class="sub">Busca en el SOM y ${female ? "la registra como paciente nueva" : "lo registra como paciente nuevo"} o subsecuente</span>
       </button>
       <p id="fill-feedback" class="feedback" role="status" aria-live="polite"></p>
-      <p class="tip"><svg class="icon" width="16" height="16"><use href="#i-info" /></svg>Ten el SOM abierto en otra pestaña y deja esta abierta. EchoMD se detiene en «Agregar medicamento».</p>
+      <p class="tip"><svg class="icon" width="16" height="16"><use href="#i-info" /></svg>Ten el SOM abierto en el buscador de pacientes en otra pestaña y deja esta abierta. EchoMD se detiene en «Agregar medicamento».</p>
       <div class="note-box">
         <button id="note-toggle" class="note-toggle" type="button" aria-expanded="false" aria-controls="note-panel">
-          <span class="left"><svg class="icon accent" width="20" height="20"><use href="#i-doc" /></svg><span><strong id="note-toggle-label">Ver nota</strong><small>Nota y medicamentos de la última consulta</small></span></span>
+          <span class="left"><svg class="icon accent" width="20" height="20"><use href="#i-doc" /></svg><span><strong id="note-toggle-label">Ver nota</strong><small>Nota, medicamentos y solicitudes de estudio de la última consulta</small></span></span>
           <svg class="icon chev" width="18" height="18"><use href="#i-down" /></svg>
         </button>
         <div id="note-panel" hidden>
@@ -119,6 +120,10 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
           <section class="meds prescriptions" aria-labelledby="prescriptions-title">
             <h3 id="prescriptions-title">Medicamentos</h3>
             <div id="prescription-list"></div>
+          </section>
+          <section class="meds study-requests" aria-labelledby="study-requests-title">
+             <h3 id="study-requests-title">Solicitudes de estudio</h3>
+             <div id="study-request-list"></div>
           </section>
         </div>
       </div>
@@ -135,17 +140,30 @@ async function renderDetail(value: HekatePatientDetail): Promise<void> {
   const list = detailElement.querySelector<HTMLDivElement>("#prescription-list")!;
   if (!value.prescriptions.length) {
     list.innerHTML = '<p class="empty-state">No hay recetas registradas.</p>';
-    return;
+  } else {
+    list.replaceChildren(...value.prescriptions.map((prescription, index) => {
+      const article = document.createElement("article");
+      article.className = "prescription-card";
+      article.innerHTML = `
+        <div class="prescription-head"><div><strong>Receta ${index + 1}</strong><time>${formatDate(prescription.prescribedAt)}</time></div><button class="text-button accent" type="button">Imprimir receta</button></div>
+        <ol>${prescription.medications.map((drug) => `<li><strong>${escapeHtml(drug.name)}${drug.commercialName ? ` · ${escapeHtml(drug.commercialName)}` : ""}</strong><span>${escapeHtml([drug.presentation, drug.dosage, drug.course].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>`;
+      article.querySelector("button")!.addEventListener("click", () => printPrescription(value, prescription.id));
+      return article;
+    }));
   }
-  list.replaceChildren(...value.prescriptions.map((prescription, index) => {
-    const article = document.createElement("article");
-    article.className = "prescription-card";
-    article.innerHTML = `
-      <div class="prescription-head"><div><strong>Receta ${index + 1}</strong><time>${formatDate(prescription.prescribedAt)}</time></div><button class="text-button accent" type="button">Imprimir receta</button></div>
-      <ol>${prescription.medications.map((drug) => `<li><strong>${escapeHtml(drug.name)}${drug.commercialName ? ` · ${escapeHtml(drug.commercialName)}` : ""}</strong><span>${escapeHtml([drug.presentation, drug.dosage, drug.course].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>`;
-    article.querySelector("button")!.addEventListener("click", () => printPrescription(value, prescription.id));
-    return article;
-  }));
+  const studies = detailElement.querySelector<HTMLDivElement>("#study-request-list")!;
+  if (value.studyRequests === undefined) {
+    studies.innerHTML = '<p class="empty-state">Cronos aún no envía las solicitudes de estudio.</p>';
+  } else if (!value.studyRequests.length) {
+    studies.innerHTML = '<p class="empty-state">No hay solicitudes de estudio registradas.</p>';
+  } else {
+    studies.replaceChildren(...value.studyRequests.map((request, index) => {
+      const article = document.createElement("article");
+      article.className = "prescription-card";
+      article.innerHTML = `<div class="prescription-head"><div><strong>Solicitud ${index + 1}</strong><time>${escapeHtml(formatDate(request.requestedAt))}</time></div></div><ol>${request.studies.map((study) => `<li><strong>${escapeHtml(study.name)}</strong><span>${escapeHtml(study.observations)}</span></li>`).join("")}</ol>`;
+      return article;
+    }));
+  }
 }
 
 /** «Registro Automático»: el background elige la pestaña (SOM, recorrido grabado o formulario aprendido). */
@@ -189,7 +207,7 @@ function displayDate(value: string): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "";
 }
 
-function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
+function patientPayload(value: EchoMDPatientDetail): Record<string, unknown> {
   return {
     nombre: value.patient.names,
     apellidos: [value.patient.middleName, value.patient.lastName].filter(Boolean).join(" "),
@@ -202,7 +220,7 @@ function patientPayload(value: HekatePatientDetail): Record<string, unknown> {
     estadoCivil: value.patient.estadoCivil ?? "",
     ocupacion: value.patient.ocupacion ?? "",
     escolaridad: value.patient.escolaridad ?? "",
-    telefono: value.patient.phone ?? "",
+    telefono: phoneMx(value.patient.phone),
     monedero: value.patient.hospitalIds?.cardId?.trim() ?? "",
     edad: ageFrom(value.patient.birthDate),
     diagnostico: value.latestNote?.diagnoses.map((item) => item.name).join(", ") ?? "",
@@ -222,7 +240,7 @@ function ageFrom(birthDate: string): string {
   return age >= 0 && age < 130 ? String(age) : "";
 }
 
-function printPrescription(value: HekatePatientDetail, prescriptionId: string): void {
+function printPrescription(value: EchoMDPatientDetail, prescriptionId: string): void {
   const prescription = value.prescriptions.find((item) => item.id === prescriptionId);
   if (!prescription) return;
   printArea.innerHTML = `

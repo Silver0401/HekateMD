@@ -1,15 +1,17 @@
 import { dispatchEvents, setNativeChecked, setNativeValue, type UndoEntry } from "../connectors/learned-fill";
 import { resolveFrame, resolveTarget } from "../connectors/selectors";
 import type { FieldFillResult } from "../connectors/types";
-import { applyTransforms, conditionMatches, toIsoDate, widgetApplies, withPortalDefaults } from "../recipes/recipe";
+import { applyTransforms, conditionMatches, phoneMx, toIsoDate, widgetApplies, withPortalDefaults } from "../recipes/recipe";
 import type { Recipe, RecipeStep } from "../recipes/types";
 import { isSaveControl, isSubmitControl } from "../connectors/save-controls";
 import { matchOption } from "../recipes/options";
 import { randomId } from "../shared/random-id";
 import type { MonederoStatus, ReplayFlow, ReplayState, ReviewState, SegmentResult } from "../shared/session";
 import { fillDatePicker } from "./datepicker";
-import { branchAfterSearch, resolveMonedero } from "./som-branch";
+import { branchAfterPermit, branchAfterSearch, resolveMonedero } from "./som-branch";
 import { isSinMonederoStep, sinMonederoEnd } from "../recipes/som-flow";
+import { ReplayAborted, ReplayCoordinator, assertReplayRunning, replayRunControl, subscribeReplayAbort } from "./run-control";
+import { decideSkipTo } from "../recipes/skip-to";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -23,7 +25,7 @@ navigationApi?.addEventListener("navigate", (event) => {
   if (!(event as unknown as { destination?: { sameDocument?: boolean } }).destination?.sameDocument) navigationStarted += 1;
 });
 
-let activeRun: Promise<SegmentResult> | null = null;
+const replayCoordinator = new ReplayCoordinator<SegmentResult>();
 
 /**
  * Ejecuta la receta desde `state.next` hasta el final o
@@ -32,8 +34,25 @@ let activeRun: Promise<SegmentResult> | null = null;
  * siguiente. Varias llamadas concurrentes comparten la misma ejecución.
  */
 export function runReplay(recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
-  if (!activeRun) activeRun = runSegment(recipe, state, payload).finally(() => { activeRun = null; });
-  return activeRun;
+  const aborted = { ok: false, status: "aborted", message: "Registro abortado. Lo que el portal ya guardó se conserva." } satisfies SegmentResult;
+  return replayCoordinator.run(async () => {
+    replayRunControl.start();
+    try {
+      const result = await runSegment(recipe, state, payload);
+      assertReplayRunning();
+      return result;
+    } catch (error) {
+      if (error instanceof ReplayAborted) return aborted;
+      throw error;
+    }
+  }, aborted);
+}
+
+export async function abortReplay(): Promise<void> {
+  replayCoordinator.abort();
+  replayRunControl.abort();
+  for (const selector of ["#echomd-replay-failure", "#echomd-replay-wait", "#echomd-som-branch", "#echomd-som-toast"]) document.querySelector(selector)?.remove();
+  await replayCoordinator.waitActive();
 }
 
 export async function runSegment(recipe: Recipe, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
@@ -42,8 +61,10 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
   const fields: Record<string, FieldFillResult> = { ...state.fields };
   let filledHere = 0;
 
-  const progress = (message: { next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string; blocked?: string | null }) =>
-    chrome.runtime.sendMessage({ type: "replay:progress", ...message }).catch(() => undefined);
+  const progress = async (message: { next?: number; review?: ReplayState["review"]; fields?: ReplayState["fields"]; transactionId?: string; blocked?: string | null }) => {
+    const response = await chrome.runtime.sendMessage({ type: "replay:progress", ...message }).catch(() => undefined) as { ok?: boolean } | undefined;
+    if (response?.ok === false) throw new ReplayAborted();
+  };
   const record = async (step: RecipeStep, status: ReviewState, fill: FieldFillResult["status"]) => {
     review[step.id] = { label: step.label, state: status };
     fields[step.id] = { key: step.label, status: fill };
@@ -60,6 +81,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
   const inSearch = flow?.stage === "buscar";
 
   for (let index = state.next; index < recipe.steps.length; index += 1) {
+    assertReplayRunning();
     if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
     const step = withPortalDefaults(recipe.steps[index]!);
     // Tras «Permitir sin MDA» u otra pausa del flujo, el primer paso espera a que el usuario llegue a la pantalla.
@@ -77,7 +99,10 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
       let status: MonederoStatus | undefined = flow.monedero;
       if (status !== "ok") {
         removeBanner();
-        const outcome = await resolveMonedero(cardId, status === "sent", recipe.id, index, flow, () => unloading).catch(() => "rejected" as const);
+        const outcome = await resolveMonedero(cardId, status === "sent", recipe.id, index, flow, () => unloading).catch((error) => {
+          if (error instanceof ReplayAborted) throw error;
+          return "rejected" as const;
+        });
         if (outcome === "navigating") return { ok: true, status: "navigating", fieldsFilled: filledHere };
         status = outcome;
         flow = { ...flow, monedero: outcome };
@@ -92,6 +117,32 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
     let completed = false;
     while (!completed) {
       try {
+        if (step.skipTo) {
+          const destinationIndex = recipe.steps.findIndex((candidate, i) => i > index && candidate.id === step.skipTo);
+          const destination = recipe.steps[destinationIndex];
+          const decision = await waitFor(() => {
+            assertReplayRunning();
+            if (unloading) throw new Error("La página está recargando.");
+            const result = decideSkipTo(stepReady(step), stepReady(destination));
+            return result === "wait" ? null : result;
+          }, document, timeout, "El elemento no apareció visible y habilitado a tiempo.").catch(async (error: unknown) => {
+            if (error instanceof ReplayAborted || unloading) throw error;
+            const root = await waitForRoot(step, 0);
+            await waitForTarget(step, root, step.action === "set" ? valueFor(step, payload) ?? step.fallback : undefined, 0, step.fallback);
+            return "step" as const;
+          });
+          if (decision === "skip") {
+            removeBanner();
+            if (waitingFirst && flow) {
+              flow = { ...flow, waitFirst: false };
+              await chrome.runtime.sendMessage({ type: "replay:switch", recipeId: recipe.id, next: destinationIndex, flow }).catch(() => undefined);
+            }
+            await progress({ next: destinationIndex });
+            index = destinationIndex - 1;
+            completed = true;
+            continue;
+          }
+        }
         if (step.action === "checkpoint") {
           const root = await waitForRoot(step, timeout);
           const target = await waitForTarget(step, root, undefined, timeout);
@@ -99,7 +150,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           // Todo checkpoint se pulsa solo, incluidos los Guardar: EchoMD es autónoma (orden de Ismael, 2026-12-01).
           // Si la página recarga, la reproducción sigue en el paso siguiente; si fue el último, la página nueva cierra con la revisión.
           removeBanner();
-          if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)))) {
+          if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)), recipe)) {
             return { ok: true, status: "navigating", fieldsFilled: filledHere };
           }
           completed = true;
@@ -118,10 +169,16 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
             // Dato indispensable (p. ej. teléfono del SMS): se pregunta una vez y lo reusa el paso de confirmación.
             removeBanner();
             const answer = askMissing(step);
-            if (answer) payload[step.source.key] = answer;
+            assertReplayRunning();
+            if (answer) payload[step.source.key] = step.source.key === "telefono" ? phoneMx(answer) : answer;
           }
           if (valueFor(step, payload) === undefined && step.fallback === undefined) {
-            // Cronos no tiene ese dato para este paciente: se deja vacío, sin detener la reproducción.
+            // En Buscar hay que borrar el valor anterior; fuera de esta etapa se conserva el comportamiento histórico.
+            if (inSearch) {
+              const root = await waitForRoot(step, timeout);
+              const target = await waitForTarget({ ...step, action: "click" }, root, undefined, timeout);
+              setField(target, "", undo);
+            }
             await record(step, "missing", "not-found");
             await progress({ next: index + 1 });
             completed = true;
@@ -138,6 +195,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
             : step.source?.type === "patient" ? payload[step.source.key]
             : step.source?.type === "fixed" ? step.source.value
             : askValue(step, target);
+          assertReplayRunning();
           const iso = toIsoDate(raw);
           if (!iso) throw new Error(forcedDate ? "No se capturó la fecha a registrar." : "La fecha no es válida (usa AAAA-MM-DD o DD/MM/AAAA).");
           await progress({ next: index + 1 });
@@ -159,6 +217,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
           const root = await waitForRoot(step, timeout);
           target = await waitForTarget({ ...step, action: "click" }, root, undefined, timeout);
           value = askValue(step, target);
+          assertReplayRunning();
           if (value === undefined) throw new Error("No se capturó un valor para esta ranura.");
         } else {
           value = step.action === "set" ? valueFor(step, payload) ?? step.fallback : undefined;
@@ -177,7 +236,7 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
         await progress({ next: index + 1 });
         if (step.action === "click") {
           // Submit, imagen o enlace javascript:__doPostBack: todos pueden mandar la página al servidor.
-          if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)))) return { ok: true, status: "navigating", fieldsFilled: filledHere };
+          if (await pressAndSettle(target, followingStep(recipe, index, payload), settleTime(target, followingStep(recipe, index, payload)), recipe)) return { ok: true, status: "navigating", fieldsFilled: filledHere };
         } else {
           setField(target, value, undo);
           filledHere += 1;
@@ -187,10 +246,12 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
         completed = true;
       } catch (error) {
         removeBanner();
+        if (error instanceof ReplayAborted) throw error;
         if (unloading) return { ok: true, status: "navigating", fieldsFilled: filledHere };
         const reason = error instanceof Error ? error.message : "El paso falló.";
         await progress({ next: index, blocked: `«${step.label}»: ${reason}` });
         const choice = await showFailure(index, step, reason);
+        assertReplayRunning();
         await progress({ blocked: null });
         if (choice === "abort") {
           await chrome.runtime.sendMessage({ type: "replay:finish", aborted: true }).catch(() => undefined);
@@ -209,6 +270,10 @@ export async function runSegment(recipe: Recipe, state: ReplayState, payload: Re
   if (inSearch) {
     await finishUndo();
     return branchAfterSearch({ ...state, ...(flow ? { flow } : {}), review, fields }, payload, () => unloading);
+  }
+  if (flow?.stage === "permitir") {
+    await finishUndo();
+    return branchAfterPermit({ ...state, flow, review, fields }, payload, () => unloading);
   }
   const transactionId = await finishUndo();
   await chrome.runtime.sendMessage({ type: "replay:finish" }).catch(() => undefined);
@@ -229,11 +294,13 @@ function askValue(step: RecipeStep, target: HTMLElement): unknown {
     hint = "\nEscribe sí o no";
   }
   const answer = window.prompt(`Valor para ${step.label}${hint}`);
+  assertReplayRunning();
   return answer === null || answer.trim() === "" ? undefined : applyTransforms(answer.trim(), step.transforms);
 }
 
 function askMissing(step: RecipeStep): string | undefined {
   const answer = window.prompt(`Cronos no tiene «${step.label}» de este paciente. Escríbelo para que EchoMD continúe:`);
+  assertReplayRunning();
   return answer?.trim() || undefined;
 }
 
@@ -246,12 +313,13 @@ function askForcedDate(real: unknown): string | undefined {
     "Escribe la fecha de nacimiento que vas a registrar (DD/MM/AAAA). EchoMD usa exactamente lo que escribas.",
     shown
   );
+  assertReplayRunning();
   return answer === null || !answer.trim() ? undefined : answer.trim();
 }
 
 function dateNotice(label: string): void {
   const host = document.createElement("div");
-  host.id = "hekate-date-notice";
+  host.id = "echomd-date-notice";
   host.style.cssText = "position:fixed;inset:12px auto auto 12px;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `${panelStyles()}<aside role="alert"><h1>Verifica la fecha</h1><p></p></aside>`;
@@ -261,9 +329,9 @@ function dateNotice(label: string): void {
 }
 
 function waitBanner(label: string): () => void {
-  document.querySelector("#hekate-replay-wait")?.remove();
+  document.querySelector("#echomd-replay-wait")?.remove();
   const host = document.createElement("div");
-  host.id = "hekate-replay-wait";
+  host.id = "echomd-replay-wait";
   host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>EchoMD espera</h1><p></p></aside>`;
@@ -295,14 +363,18 @@ async function pageBusy(): Promise<{ known: boolean; busy: boolean } | null> {
  *  - nada en curso tras un instante de gracia → false.
  * Sin señales del portal (navegador viejo, sin ASP.NET AJAX) se usa la espera acotada de antes.
  */
-async function pressAndSettle(target: HTMLElement, following: RecipeStep | undefined, timeoutMs = 10_000): Promise<boolean> {
-  const wasReady = stepReady(following);
+async function pressAndSettle(target: HTMLElement, following: RecipeStep | undefined, timeoutMs = 10_000, recipe?: Recipe): Promise<boolean> {
+  assertReplayRunning();
+  const alternate = following?.skipTo && recipe ? recipe.steps.slice(recipe.steps.indexOf(following) + 1).find((step) => step.id === following.skipTo) : undefined;
+  const ready = () => stepReady(following) || stepReady(alternate);
+  const wasReady = ready();
   const navigationsBefore = navigationStarted;
   click(target);
   const started = Date.now();
   let sawBusy = false;
   while (true) {
     await sleep(200);
+    assertReplayRunning();
     if (unloading) return true;
     const elapsed = Date.now() - started;
     if (navigationStarted !== navigationsBefore) {
@@ -311,7 +383,7 @@ async function pressAndSettle(target: HTMLElement, following: RecipeStep | undef
       continue;
     }
     if (elapsed > timeoutMs) return unloading;
-    if (following && !wasReady && stepReady(following)) return false;
+    if (following && !wasReady && ready()) return false;
     const state = await pageBusy();
     if (unloading) return true;
     if (state?.busy) { sawBusy = true; continue; }
@@ -332,6 +404,7 @@ function valueFor(step: RecipeStep, payload: Record<string, unknown>): unknown {
   else if (step.source?.type === "fixed") value = step.source.value;
   else if (step.source?.type === "prompt") {
     const answer = window.prompt(`Valor para ${step.label}`);
+    assertReplayRunning();
     value = answer === null ? undefined : answer;
   }
   return value === undefined || value === null || value === "" ? undefined : applyTransforms(value, step.transforms);
@@ -366,7 +439,8 @@ async function waitForTarget(step: RecipeStep, root: Document, value: unknown, t
       if (!matchOption(options, String(value)) && !(fallback !== undefined && matchOption(options, fallback))) return null;
     }
     return target;
-  }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.").catch(() => {
+  }, root, timeoutMs, "El elemento no apareció visible y habilitado a tiempo.").catch((error) => {
+    if (error instanceof ReplayAborted) throw error;
     const found = resolveTarget(step.selectors, root);
     if (!found) throw new Error(`No se encontró «${step.label}» en esta pantalla (${location.pathname}). ¿Es la sección correcta?`);
     if (!actionable(found)) throw new Error(`«${step.label}» está en la página pero oculto o deshabilitado.`);
@@ -379,27 +453,46 @@ async function waitForTarget(step: RecipeStep, root: Document, value: unknown, t
 }
 
 function waitFor<T>(find: () => T | null, root: Document, timeoutMs: number, message: string): Promise<T> {
+  assertReplayRunning();
   const immediate = find();
   if (immediate) return Promise.resolve(immediate);
   return new Promise((resolve, reject) => {
-    const finish = (value: T) => {
+    let settled = false;
+    let timeout: number;
+    let interval: number;
+    let observer: MutationObserver;
+    let unsubscribe: () => void = () => undefined;
+    const finishError = (error: Error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
       clearInterval(interval);
       observer.disconnect();
+      unsubscribe();
+      reject(error);
+    };
+    const finish = (value: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      clearInterval(interval);
+      observer.disconnect();
+      unsubscribe();
       resolve(value);
     };
     const check = () => {
-      const value = find();
-      if (value) finish(value);
+      try {
+        const value = find();
+        if (value) finish(value);
+      } catch (error) {
+        finishError(error instanceof Error ? error : new Error(String(error)));
+      }
     };
-    const observer = new MutationObserver(check);
+    observer = new MutationObserver(check);
     observer.observe(root.documentElement, { attributes: true, childList: true, subtree: true });
-    const interval = window.setInterval(check, 100);
-    const timeout = window.setTimeout(() => {
-      clearInterval(interval);
-      observer.disconnect();
-      reject(new Error(message));
-    }, timeoutMs);
+    interval = window.setInterval(check, 100);
+    timeout = window.setTimeout(() => finishError(new Error(message)), timeoutMs);
+    unsubscribe = replayRunControl.subscribe(() => finishError(new ReplayAborted()));
   });
 }
 
@@ -413,13 +506,14 @@ function actionable(element: HTMLElement): boolean {
 }
 
 export function click(element: HTMLElement): void {
+  assertReplayRunning();
   const view = element.ownerDocument.defaultView!;
   const scriptLink = element.closest<HTMLAnchorElement>("a[href^='javascript:' i]");
   if (scriptLink && element.ownerDocument === document) {
     // Enlaces de WebForms (javascript:__doPostBack): Chrome no los ejecuta si los pulsa una extensión.
     // Se pulsan desde el contexto de la página (permiso del portal activado).
     const token = randomId();
-    scriptLink.setAttribute("data-hekate-click", token);
+    scriptLink.setAttribute("data-echomd-click", token);
     void chrome.runtime.sendMessage({ type: "page:click", token });
     return;
   }
@@ -433,6 +527,7 @@ export function click(element: HTMLElement): void {
 }
 
 function setField(element: HTMLElement, rawValue: unknown, undo: UndoEntry[]): void {
+  assertReplayRunning();
   if (!isField(element)) throw new Error("El destino ya no es un campo compatible.");
   if (isTag(element, "INPUT") && ((element as HTMLInputElement).type === "checkbox" || element.type === "radio")) {
     const input = element as HTMLInputElement;
@@ -472,23 +567,27 @@ function findRadio(field: HTMLInputElement, value: string): HTMLInputElement | n
 }
 
 function showFailure(index: number, step: RecipeStep, reason: string): Promise<"retry" | "skip" | "abort"> {
-  const existing = document.querySelector("#hekate-replay-failure");
+  const existing = document.querySelector("#echomd-replay-failure");
   existing?.remove();
   const host = document.createElement("div");
-  host.id = "hekate-replay-failure";
+  host.id = "echomd-replay-failure";
   host.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#0005;display:grid;place-items:center";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `<style>aside{width:min(420px,calc(100vw - 32px));padding:20px;border-radius:10px;background:#fff;color:#282b21;font:14px/1.5 system-ui}h1{font-size:18px}button{padding:9px 12px;margin-right:6px;border:1px solid #aaa;border-radius:6px;background:#fff}button:last-child{color:#fff;background:#8d3028}</style><aside role="alertdialog"><h1>Paso ${index + 1}: ${escapeHtml(step.label)}</h1><p>${escapeHtml(reason)}</p><button data-choice="retry">Reintentar</button><button data-choice="skip">Saltar</button><button data-choice="abort">Abortar</button></aside>`;
   document.documentElement.append(host);
   const target = resolveTarget(step.selectors);
   if (target) target.style.outline = "4px solid #b83b31";
-  return new Promise((resolve) => shadow.addEventListener("click", (event) => {
+  return new Promise((resolve) => {
+    const unsubscribe = subscribeReplayAbort(() => { host.remove(); unsubscribe(); resolve("abort"); });
+    shadow.addEventListener("click", (event) => {
     const choice = (event.target as HTMLElement).dataset.choice as "retry" | "skip" | "abort" | undefined;
     if (!choice) return;
+    unsubscribe();
     if (target) target.style.outline = "";
     host.remove();
     resolve(choice);
-  }));
+    });
+  });
 }
 
 /** ¿El elemento del paso está en la página y se puede usar? (sin esperar) */
@@ -509,9 +608,9 @@ function stepReady(step: RecipeStep | undefined): boolean {
 }
 
 function showReview(recipe: Recipe, review: ReplayState["review"], aborted: boolean): void {
-  document.querySelector("#hekate-replay-review")?.remove();
+  document.querySelector("#echomd-replay-review")?.remove();
   const host = document.createElement("div");
-  host.id = "hekate-replay-review";
+  host.id = "echomd-replay-review";
   host.style.cssText = "position:fixed;inset:auto 12px 12px auto;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   const labels = { direct: "Cronos", derived: "Transform/fijo", missing: "Faltante/preguntar" };

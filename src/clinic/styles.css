@@ -58,6 +58,7 @@
 .prescription-card li + li { margin-top: .7rem; }
 .prescription-card li strong { display: block; font-size: .95rem; }
 .prescription-card li span { display: block; margin-top: .2rem; color: var(--muted); font-size: .82rem; }
+.study-requests { border-top: 1px solid var(--line); }
 .print-area { display: none; }
 
 @media (max-width: 52rem) {

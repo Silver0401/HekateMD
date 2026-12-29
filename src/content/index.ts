@@ -5,7 +5,7 @@ import { connectorMatchesUrl, type LearnedConnector } from "../connectors/learne
 import { captureFormStructure } from "./diagnostics";
 import { startLearning } from "./learner";
 import { mountRecorder } from "./recorder";
-import { lastReplayUndo, runReplay } from "./replay";
+import { abortReplay, lastReplayUndo, runReplay } from "./replay";
 import { isRecipe } from "../recipes/recipe";
 import type { Recipe } from "../recipes/types";
 import type { HelloResponse, ReplayState } from "../shared/session";
@@ -42,14 +42,16 @@ interface ReplayMessage {
   payload: Record<string, unknown>;
 }
 
+interface ReplayAbortMessage { type: "replay:abort" }
+
 declare global {
   interface Window {
-    __hekateContentReady?: boolean;
+    __echomdContentReady?: boolean;
   }
 }
 
-if (!window.__hekateContentReady) {
-  window.__hekateContentReady = true;
+if (!window.__echomdContentReady) {
+  window.__echomdContentReady = true;
   let lastUndo: { transactionId: string; entries: LearnedFillOutcome["undo"] } | null = null;
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
@@ -86,6 +88,13 @@ if (!window.__hekateContentReady) {
       void runReplay(message.recipe, message.state, message.payload)
         .then(sendResponse)
         .catch((error) => sendResponse({ ok: false, message: error instanceof Error ? error.message : "La reproducción falló." }));
+      return true;
+    }
+    if (isReplayAbortMessage(message)) {
+      void abortReplay().then(() => {
+        showNotice("Registro abortado. Lo que el portal ya guardó se conserva.");
+        sendResponse({ ok: true });
+      });
       return true;
     }
     if (!isFillMessage(message)) return false;
@@ -155,4 +164,8 @@ function isReplayMessage(value: unknown): value is ReplayMessage {
   if (typeof value !== "object" || value === null) return false;
   const message = value as Partial<ReplayMessage>;
   return message.type === "replay:run" && isRecipe(message.recipe) && typeof message.state === "object" && message.state !== null && typeof message.payload === "object" && message.payload !== null;
+}
+
+function isReplayAbortMessage(value: unknown): value is ReplayAbortMessage {
+  return typeof value === "object" && value !== null && (value as Partial<ReplayAbortMessage>).type === "replay:abort";
 }

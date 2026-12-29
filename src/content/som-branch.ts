@@ -2,12 +2,13 @@ import { dispatchEvents, setNativeValue } from "../connectors/learned-fill";
 import { controlText } from "../connectors/save-controls";
 import { resolveTarget } from "../connectors/selectors";
 import {
-  MDA_PATTERN, NOT_FOUND_PATTERN, PERMIT_PATTERN, classifyCard, decideSearch, getSomFlow, monederoResult, nameTokens, normalizeSom, textHasName,
+  MDA_PATTERN, NOT_FOUND_PATTERN, PERMIT_PATTERN, classifyCard, decideSearch, getSomFlow, monederoResult, nameTokens, normalizeSom, textDateMatches, textHasName,
   type CardInfo, type CardKind
 } from "../recipes/som-flow";
-import type { Recipe } from "../recipes/types";
+import type { Recipe, RecipeStep } from "../recipes/types";
 import type { MonederoStatus, ReplayFlow, ReplayState, SegmentResult } from "../shared/session";
 import { click, panelStyles, runSegment } from "./replay";
+import { ReplayAborted, assertReplayRunning, isReplayAborted, subscribeReplayAbort } from "./run-control";
 
 interface FoundCard { element: HTMLElement; info: CardInfo; consulta: HTMLElement | null }
 
@@ -24,6 +25,7 @@ export async function branchAfterSearch(state: ReplayState, payload: Record<stri
   let decision = null as ReturnType<typeof decideSearch>;
   const started = Date.now();
   while (Date.now() - started < 12_000) {
+    assertReplayRunning();
     if (isUnloading()) return { ok: true, status: "navigating" };
     found = collectCards(payload);
     decision = decideSearch(found.map((card) => card.info), payload, notFoundShown());
@@ -34,6 +36,7 @@ export async function branchAfterSearch(state: ReplayState, payload: Record<stri
 
   // Nunca se registra un paciente nuevo por tiempo agotado: duplicaría el expediente.
   const choice: Choice = decision && decision.kind !== "ask" ? decision : await askBranch(found, decision?.kind === "ask" ? decision.indexes : found.map((_, index) => index));
+  assertReplayRunning();
 
   if (choice.kind === "stop") return stop("Reproducción detenida en el buscador.");
   if (choice.kind === "new" || choice.kind === "forced") {
@@ -45,18 +48,30 @@ export async function branchAfterSearch(state: ReplayState, payload: Record<stri
     const link = Array.from(card.element.querySelectorAll<HTMLElement>("a, input, button")).find((element) => visible(element) && PERMIT_PATTERN.test(normalizeSom(`${controlText(element)} ${element.textContent ?? ""}`)));
     if (link) {
       toast("Paciente sin monedero con «Permitir sin MDA» → Consulta Médica.");
-      const response = await switchState(config.subsecuenteId, null, { stage: "subsecuente", waitFirst: true });
-      if (!response) return stop("No se encontró el recorrido Subsecuente. Revisa el Flujo SOM en Opciones.");
+      const response = await switchState(config.permitirId ?? "builtin:som-permitir", 0, { stage: "permitir" });
+      if (!response) return stop("No se encontró el recorrido Permitir sin MDA. Revisa el Flujo SOM en Opciones.");
+      const beforeService = new Set(findServiceButtons());
       link.scrollIntoView({ block: "center" });
       click(link);
-      // Abre el modal de servicio: elegir «Consulta Médica» (salvo que el recorrido Subsecuente ya lo haga).
-      const button = await waitForElement(() => findServiceButton(card.element), 8_000, isUnloading);
-      if (isUnloading()) return { ok: true, status: "navigating" };
-      const nextStep = response.recipe.steps[response.state.next];
-      if (button && !(nextStep && resolveTarget(nextStep.selectors) === button)) {
-        click(button);
+      const started = Date.now();
+      let service: HTMLElement | null = null;
+      while (Date.now() - started < 8_000) {
+        assertReplayRunning();
+        if (isUnloading()) return { ok: true, status: "navigating" };
+        const first = response.recipe.steps[response.state.next];
+        if (first && isVisibleTarget(first)) return runSegment(response.recipe, { ...response.state, review: state.review, fields: state.fields }, payload);
+        service = findServiceButtons().find((item) => !beforeService.has(item)) ?? null;
+        if (service) break;
+        await sleep(200);
+      }
+      if (service) {
+        const next = await switchState(config.subsecuenteId, null, { stage: "subsecuente" });
+        if (!next) return stop("No se encontró el recorrido Subsecuente. Revisa el Flujo SOM en Opciones.");
+        const nextStep = next.recipe.steps[next.state.next];
+        if (!(nextStep && resolveTarget(nextStep.selectors) === service)) click(service);
         await sleep(1_200);
         if (isUnloading()) return { ok: true, status: "navigating" };
+        return runSegment(next.recipe, { ...next.state, review: state.review, fields: state.fields }, payload);
       }
       return runSegment(response.recipe, { ...response.state, review: state.review, fields: state.fields }, payload);
     }
@@ -81,6 +96,32 @@ export async function branchAfterSearch(state: ReplayState, payload: Record<stri
   return runSegment(response.recipe, { ...response.state, review: state.review, fields: state.fields }, payload);
 }
 
+/** Tras el modal de teléfono, vuelve a localizar la tarjeta y pulsa su Consulta Médica. */
+export async function branchAfterPermit(state: ReplayState, payload: Record<string, unknown>, isUnloading: () => boolean): Promise<SegmentResult> {
+  const config = await getSomFlow();
+  const started = Date.now();
+  let matches: FoundCard[] = [];
+  while (Date.now() - started < 12_000) {
+    assertReplayRunning();
+    if (isUnloading()) return { ok: true, status: "navigating" };
+    matches = collectCards(payload).filter((card) => textHasName(card.info.text, nameTokens(payload)) && textDateMatches(card.info.text, payload.fechaNacimiento) !== false);
+    if (matches.length === 1 && matches[0]!.consulta) break;
+    await sleep(400);
+  }
+  if (isUnloading()) return { ok: true, status: "navigating" };
+  if (matches.length !== 1 || !matches[0]!.consulta) {
+    toast("No pude identificar una sola tarjeta con Consulta Médica. Continúa manualmente.", 10_000);
+    return switchTo(config.subsecuenteId, null, { stage: "subsecuente", waitFirst: true }, state, payload);
+  }
+  const response = await switchState(config.subsecuenteId, null, { stage: "subsecuente" });
+  if (!response) return stop("No se encontró el recorrido Subsecuente. Revisa el Flujo SOM en Opciones.");
+  matches[0]!.consulta.scrollIntoView({ block: "center" });
+  click(matches[0]!.consulta);
+  await sleep(1_200);
+  if (isUnloading()) return { ok: true, status: "navigating" };
+  return runSegment(response.recipe, { ...response.state, review: state.review, fields: state.fields }, payload);
+}
+
 async function switchTo(recipeId: string, next: number | null, flow: ReplayFlow, state: ReplayState, payload: Record<string, unknown>): Promise<SegmentResult> {
   const response = await switchState(recipeId, next, flow);
   if (!response) return stop("No se encontró el recorrido de la rama. Revisa el Flujo SOM en Opciones.");
@@ -89,13 +130,20 @@ async function switchTo(recipeId: string, next: number | null, flow: ReplayFlow,
 
 /** `next: null` = saltar los clics iniciales en ConsultaMedica (ya los hizo el flujo o el usuario). */
 async function switchState(recipeId: string, next: number | null, flow: ReplayFlow): Promise<{ recipe: Recipe; state: ReplayState } | null> {
+  assertReplayRunning();
   let response = await chrome.runtime.sendMessage({ type: "replay:switch", recipeId, next: next ?? 0, flow }) as { ok?: boolean; recipe?: Recipe; state?: ReplayState } | undefined;
-  if (!response?.ok || !response.recipe || !response.state) return null;
+  if (!response?.ok || !response.recipe || !response.state) {
+    if (isReplayAborted()) throw new ReplayAborted();
+    return null;
+  }
   if (next === null) {
     const skip = leadingConsultaSteps(response.recipe);
     if (skip) {
       response = await chrome.runtime.sendMessage({ type: "replay:switch", recipeId, next: skip, flow }) as typeof response;
-      if (!response?.ok || !response.recipe || !response.state) return null;
+      if (!response?.ok || !response.recipe || !response.state) {
+        if (isReplayAborted()) throw new ReplayAborted();
+        return null;
+      }
     }
   }
   return { recipe: response.recipe, state: response.state };
@@ -111,7 +159,7 @@ function leadingConsultaSteps(recipe: Recipe): number {
 
 function collectCards(payload: Record<string, unknown>): FoundCard[] {
   const tokens = nameTokens(payload);
-  const all = Array.from(document.body.querySelectorAll<HTMLElement>("*")).filter((element) => !element.closest("[id^=hekate-]") && visible(element));
+  const all = Array.from(document.body.querySelectorAll<HTMLElement>("*")).filter((element) => !element.closest("[id^=echomd-]") && visible(element));
   const controls = all.filter(isConsultaControl);
   const nameElements = tokens.length
     ? all.filter((element) => textHasName(element.textContent ?? "", tokens) && !Array.from(element.children).some((child) => textHasName(child.textContent ?? "", tokens)))
@@ -164,14 +212,20 @@ function isConsultaControl(element: HTMLElement): boolean {
 }
 
 /** Botón «Consulta Médica» del modal de servicio (no el ConsultaMedica de la tarjeta). */
-function findServiceButton(card: HTMLElement): HTMLElement | null {
+function findServiceButtons(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>("input[type=button], input[type=submit], button, a"))
-    .find((element) => visible(element) && !card.contains(element) && !element.closest("[id^=hekate-]") && normalizeSom(controlText(element) || element.textContent) === "CONSULTA MEDICA") ?? null;
+    .filter((element) => visible(element) && !element.closest("[id^=echomd-]") && normalizeSom(controlText(element) || element.textContent) === "CONSULTA MEDICA");
+}
+
+function isVisibleTarget(step: RecipeStep): boolean {
+  const target = resolveTarget(step.selectors);
+  return Boolean(target && visible(target));
 }
 
 async function waitForElement(find: () => HTMLElement | null, timeoutMs: number, isUnloading: () => boolean): Promise<HTMLElement | null> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
+    assertReplayRunning();
     if (isUnloading()) return null;
     const element = find();
     if (element) return element;
@@ -191,9 +245,9 @@ function visible(element: HTMLElement): boolean {
 /* ---------- Interfaz ---------- */
 
 function askBranch(cards: FoundCard[], indexes: number[]): Promise<Choice> {
-  document.querySelector("#hekate-som-branch")?.remove();
+  document.querySelector("#echomd-som-branch")?.remove();
   const host = document.createElement("div");
-  host.id = "hekate-som-branch";
+  host.id = "echomd-som-branch";
   host.style.cssText = "position:fixed;inset:12px 12px auto auto;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `${panelStyles()}<aside role="alertdialog"><h1>¿Cuál es el paciente?</h1><p data-reason></p><ol></ol><button data-choice="new">Registrar paciente nuevo</button><button data-choice="manual">Ya abrí yo la consulta (o la abro)</button><button data-choice="stop">Terminar</button></aside>`;
@@ -212,24 +266,28 @@ function askBranch(cards: FoundCard[], indexes: number[]): Promise<Choice> {
     list.append(item);
   }
   document.documentElement.append(host);
-  return new Promise((resolve) => shadow.addEventListener("click", (event) => {
-    const button = (event.target as HTMLElement).closest("button");
-    if (!button) return;
-    for (const index of indexes) cards[index]!.element.style.outline = "";
-    host.remove();
-    if (button.dataset.card !== undefined) {
-      const index = Number(button.dataset.card);
-      resolve({ kind: classifyCard(cards[index]!.info), index });
-      return;
-    }
-    resolve({ kind: button.dataset.choice as "new" | "manual" | "stop" });
-  }));
+  return new Promise((resolve) => {
+    const unsubscribe = subscribeReplayAbort(() => { host.remove(); unsubscribe(); resolve({ kind: "stop" }); });
+    shadow.addEventListener("click", (event) => {
+      const button = (event.target as HTMLElement).closest("button");
+      if (!button) return;
+      unsubscribe();
+      for (const index of indexes) cards[index]!.element.style.outline = "";
+      host.remove();
+      if (button.dataset.card !== undefined) {
+        const index = Number(button.dataset.card);
+        resolve({ kind: classifyCard(cards[index]!.info), index });
+        return;
+      }
+      resolve({ kind: button.dataset.choice as "new" | "manual" | "stop" });
+    });
+  });
 }
 
 function toast(message: string, ms = 4_000): void {
-  document.querySelector("#hekate-som-toast")?.remove();
+  document.querySelector("#echomd-som-toast")?.remove();
   const host = document.createElement("div");
-  host.id = "hekate-som-toast";
+  host.id = "echomd-som-toast";
   host.style.cssText = "position:fixed;inset:12px auto auto 12px;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `${panelStyles()}<aside role="status"><h1>Flujo SOM</h1><p></p></aside>`;
@@ -268,6 +326,7 @@ export async function resolveMonedero(
     await persist("sent");
     input.scrollIntoView({ block: "center" });
     input.focus();
+    assertReplayRunning();
     setNativeValue(input, cardId);
     dispatchEvents(input);
     input.blur();
@@ -288,7 +347,10 @@ export async function resolveMonedero(
   if (result === "rejected") {
     // Un monedero rechazado no debe viajar con Identificación: se borra sin disparar otra validación.
     const field = findMonederoInput();
-    if (field) setNativeValue(field, "");
+    if (field) {
+      assertReplayRunning();
+      setNativeValue(field, "");
+    }
   }
   await persist(result);
   toast(result === "ok"
@@ -300,7 +362,7 @@ export async function resolveMonedero(
 /** Campo de texto «Monedero del Ahorro» (por id/name o por su etiqueta). */
 export function findMonederoInput(doc: Document = document): HTMLInputElement | null {
   const inputs = Array.from(doc.querySelectorAll<HTMLInputElement>("input"))
-    .filter((input) => ["text", "search", "tel", "number", ""].includes(input.type) && !input.readOnly && !input.disabled && visible(input) && !input.closest("[id^=hekate-]"));
+    .filter((input) => ["text", "search", "tel", "number", ""].includes(input.type) && !input.readOnly && !input.disabled && visible(input) && !input.closest("[id^=echomd-]"));
   return inputs.find((input) => /monedero|mda/i.test(`${input.id} ${input.name}`))
     ?? inputs.find((input) => /MONEDERO/.test(normalizeSom(labelFor(input))))
     ?? null;
@@ -334,12 +396,13 @@ function monederoDialog(element: HTMLElement): HTMLElement | null {
 
 function salirButtons(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>("input[type=button], input[type=submit], input[type=image], button, a"))
-    .filter((element) => visible(element) && !element.closest("[id^=hekate-]") && normalizeSom(controlText(element) || element.textContent).toUpperCase() === "SALIR");
+    .filter((element) => visible(element) && !element.closest("[id^=echomd-]") && normalizeSom(controlText(element) || element.textContent).toUpperCase() === "SALIR");
 }
 
 async function readMonederoModal(before: Set<Element> | undefined, timeoutMs: number, isUnloading: () => boolean): Promise<{ salir: HTMLElement; result: "ok" | "rejected"; message: string } | null | "navigating"> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
+    assertReplayRunning();
     if (isUnloading()) return "navigating";
     // Solo un «Salir» dentro de un modal que hable del monedero: nunca el «Salir» (cerrar sesión) del encabezado.
     const salir = salirButtons().find((element) => !before?.has(element) && monederoDialog(element));

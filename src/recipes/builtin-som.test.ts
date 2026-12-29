@@ -8,16 +8,30 @@ import type { RecipeStep } from "./types";
 const nuevo = getBuiltinRecipe(BUILTIN_SOM_FLOW.nuevoId)!;
 const subsecuente = getBuiltinRecipe(BUILTIN_SOM_FLOW.subsecuenteId)!;
 const buscar = getBuiltinRecipe(BUILTIN_SOM_FLOW.buscarId)!;
+const permitir = getBuiltinRecipe(BUILTIN_SOM_FLOW.permitirId!)!;
 const bySelector = (steps: readonly RecipeStep[], selector: string) => steps.find((step) => step.selectors.some((item) => item.value === selector));
 
-test("los tres recorridos incluidos son válidos, sin pasos «No llenar» ni pausas", () => {
-  assert.equal(BUILTIN_RECIPES.length, 3);
+test("los cuatro recorridos incluidos son válidos, sin pasos «No llenar» ni pausas", () => {
+  assert.equal(BUILTIN_RECIPES.length, 4);
   for (const recipe of BUILTIN_RECIPES) {
     assert.ok(isRecipe(recipe), recipe.name);
     assert.ok(recipe.steps.every((step) => step.source?.type !== "skip" && step.action !== "checkpoint"), recipe.name);
     assert.equal(new Set(recipe.steps.map((step) => step.id)).size, recipe.steps.length);
   }
-  assert.ok(buscar && nuevo && subsecuente);
+  assert.ok(buscar && nuevo && permitir && subsecuente);
+});
+
+test("buscar empieza directamente en Nombre y permitir sin MDA captura teléfono, envío y cierre", () => {
+  assert.deepEqual(buscar.steps.map((step) => step.label), ["Nombre", "Apellido paterno", "Apellido materno", "Fecha de nacimiento", "Buscar"]);
+  assert.equal(permitir.steps.length, 4);
+  for (const selector of ["#MainContent_txtPermiteMDATelefono", "#MainContent_txtPermiteMDATelefonoConfirmar"]) {
+    const step = bySelector(permitir.steps, selector)!;
+    assert.deepEqual(step.source, { type: "patient", key: "telefono" });
+    assert.deepEqual(step.transforms, [{ type: "phone-mx" }]);
+    assert.equal(step.askIfMissing, true);
+  }
+  assert.equal(bySelector(permitir.steps, "#btnPermiteMDAEnviar")?.action, "click");
+  assert.equal(bySelector(permitir.steps, "#MainContent_btnCerrarModalAlertaPermiteMDA")?.action, "click");
 });
 
 test("paciente nuevo: datos de Cronos, gineco solo mujer, pulsos y fin antes de medicamentos", () => {
@@ -44,7 +58,8 @@ test("paciente nuevo: datos de Cronos, gineco solo mujer, pulsos y fin antes de 
     const phone = bySelector(nuevo.steps, selector)!;
     assert.deepEqual(phone.source, { type: "patient", key: "telefono" });
     assert.equal(phone.askIfMissing, true);
-    assert.equal(applyTransforms("+52 (81) 1234-5678", phone.transforms), "8112345678");
+    assert.deepEqual(phone.transforms, [{ type: "phone-mx" }]);
+    assert.equal(applyTransforms("+52 (81) 1234-5678", phone.transforms), "528112345678");
   }
 });
 
@@ -52,6 +67,30 @@ test("subsecuente empieza en ConsultaMedica (el flujo lo salta) y busca el diagn
   assert.match(subsecuente.steps[0]!.label, /CONSULTA/);
   assert.deepEqual(bySelector(subsecuente.steps, "#MainContent_txtBuscaDiagnostico")?.source, { type: "patient", key: "diagnostico" });
   assert.equal(subsecuente.steps.filter((step) => step.selectors[0]?.value === "#MainContent_imgBuscarDiagnostico").length, 1);
+});
+
+test("Tipo de consulta subsecuente conserva el valor fijo y usa respaldo por texto", () => {
+  const tipoConsulta = subsecuente.steps.find((step) => step.id === "som-subsecuente-01")!;
+  const sinOpcionHabitual = [{ value: "0", text: "--Seleccione--" }, { value: "9", text: "PRIMERA VISITA" }];
+  const conOpcionHabitual = [...sinOpcionHabitual, { value: "2", text: "OPCIÓN HABITUAL" }];
+
+  assert.deepEqual(tipoConsulta.source, { type: "fixed", value: "2" });
+  assert.equal(tipoConsulta.fallback, "PRIMERA VISITA");
+  assert.equal(matchOption(sinOpcionHabitual, "2"), null);
+  assert.equal(matchOption(sinOpcionHabitual, tipoConsulta.fallback!)?.text, "PRIMERA VISITA");
+  assert.equal(matchOption(conOpcionHabitual, "2")?.value, "2");
+});
+
+test("subsecuente incluye los siete antecedentes de paciente nuevo antes de tipo de consulta", () => {
+  const expected = nuevo.steps.filter((step) => /^som-nuevo-(2[0-6])$/.test(step.id));
+  const actual = subsecuente.steps.slice(1, 8);
+  const content = ({ id: _id, skipTo: _skipTo, ...step }: RecipeStep) => step;
+  assert.equal(expected.length, 7);
+  assert.deepEqual(actual.map(content), expected.map(content));
+  assert.equal(subsecuente.steps[0]?.id, "som-subsecuente-00");
+  assert.equal(subsecuente.steps[8]?.label, "Tipo de consulta");
+  assert.equal(actual[0]?.skipTo, subsecuente.steps[8]?.id);
+  assert.ok(subsecuente.steps.filter((step) => step.skipTo !== undefined).length === 1);
 });
 
 test("estado civil de Cronos contra las opciones del SOM", () => {

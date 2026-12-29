@@ -3,6 +3,7 @@ dist/
 .DS_Store
 *.log
 .hekate-keys/
+.echomd-keys/
 *.pem
 .e2e-extension/
 test-results/
@@ -26,3 +27,4 @@ coverage/
 
 # URL del relay de Apps Script inyectada en el build (no va al repo público)
 hekate.local.json
+echomd.local.json

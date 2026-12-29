@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decideSearch, isSinMonederoStep, monederoResult, sinMonederoEnd, textDateMatches, textHasName } from "./som-flow";
+import { BUILTIN_SOM_FLOW } from "./builtin-som";
+import { decideSearch, isSinMonederoStep, isSomFlowConfig, monederoResult, sinMonederoEnd, textDateMatches, textHasName } from "./som-flow";
 import { toIsoDate } from "./recipe";
 
 const juan = { nombre: "Juan", apellidoPaterno: "Pérez", apellidoMaterno: "López", fechaNacimiento: "1985-03-12" };
@@ -65,4 +66,10 @@ test("monedero válido: salta del enlace «Permitir sin Monedero» hasta «Salir
   assert.equal(isSinMonederoStep(steps[0]!), false);
   assert.equal(sinMonederoEnd(steps, 1), 5);
   assert.equal(sinMonederoEnd([{ action: "click", label: "Permitir sin Monedero" }, { action: "checkpoint", label: "Guardar" }], 0), 0);
+});
+
+test("un override antiguo sin permitirId sigue siendo válido", () => {
+  const override = { buscarId: "buscar", nuevoId: "nuevo", subsecuenteId: "subsecuente" };
+  assert.equal(isSomFlowConfig(override), true);
+  assert.equal(BUILTIN_SOM_FLOW.permitirId, "builtin:som-permitir");
 });

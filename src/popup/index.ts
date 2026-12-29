@@ -15,6 +15,7 @@ const steps = {
   patients: $("#step-patients"),
   running: $("#step-running"),
   blocked: $("#step-blocked"),
+  aborted: $("#step-aborted"),
   recording: $("#step-recording")
 };
 const indicator = $<HTMLSpanElement>("#status-indicator");
@@ -23,9 +24,10 @@ const reloadWarning = $<HTMLParagraphElement>("#reload-warning");
 const results = $<HTMLUListElement>("#field-results");
 const undoButton = $<HTMLButtonElement>("#undo-fill");
 let activeTab: chrome.tabs.Tab | undefined;
+let abortedTabId: number | null = null;
 
-declare const __HEKATE_BUILD__: string;
-$("#hekate-version").textContent = `${chrome.runtime.getManifest().version} · ${__HEKATE_BUILD__}`;
+declare const __ECHOMD_BUILD__: string;
+$("#echomd-version").textContent = `${chrome.runtime.getManifest().version} · ${__ECHOMD_BUILD__}`;
 void refreshStatus();
 void renderCronos();
 void send({ type: "portal:sync" }).finally(() => void render());
@@ -41,7 +43,10 @@ $("#enable-portal").addEventListener("click", async () => {
 
 $("#open-clinic").addEventListener("click", () => void openClinic());
 $("#skip-to-patients").addEventListener("click", () => void openClinic());
+$("#open-clinic-aborted").addEventListener("click", () => void openClinic());
 $("#open-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
+
+document.querySelectorAll<HTMLButtonElement>(".abort-replay").forEach((button) => button.addEventListener("click", () => void abortRegistration(button)));
 
 $("#resume-replay").addEventListener("click", async () => {
   if (activeTab?.id === undefined) return;
@@ -94,7 +99,9 @@ async function render(): Promise<void> {
     const granted = await chrome.permissions.contains({ origins: [`${origin}/*`] }).catch(() => false);
     const recording = await send({ type: "rec:status", tabId }) as { active?: boolean; count?: number };
     const replay = await send({ type: "replay:status", tabId }) as ReplayStatus;
-    if (recording?.active) {
+    if (abortedTabId === tabId) {
+      show = "aborted";
+    } else if (recording?.active) {
       show = "recording";
       $("#recording-detail").textContent = `${recording.count ?? 0} pasos grabados en ${new URL(origin).host}. Termina desde el panel de EchoMD en la página.`;
     } else if (replay?.active && replay.blocked) {
@@ -116,9 +123,36 @@ async function render(): Promise<void> {
   for (const [name, element] of Object.entries(steps)) element.hidden = name !== show;
 }
 
+async function abortRegistration(button: HTMLButtonElement): Promise<void> {
+  const section = button.closest<HTMLElement>(".step");
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".abort-replay"));
+  buttons.forEach((item) => { item.disabled = true; });
+  const error = section?.querySelector<HTMLElement>(".abort-error");
+  if (error) error.textContent = "";
+  const tabId = activeTab?.id;
+  if (tabId === undefined) {
+    if (error) error.textContent = "No se encontró la pestaña del portal.";
+    buttons.forEach((item) => { item.disabled = false; });
+    return;
+  }
+  let response: { ok?: boolean; message?: string };
+  try {
+    response = await send({ type: "replay:abort", tabId }) as { ok?: boolean; message?: string };
+  } catch (error) {
+    response = { ok: false, message: error instanceof Error ? error.message : "No fue posible abortar el registro." };
+  }
+  if (!response?.ok) {
+    if (error) error.textContent = response?.message ?? "No fue posible abortar el registro.";
+    buttons.forEach((item) => { item.disabled = false; });
+    return;
+  }
+  abortedTabId = tabId;
+  await render();
+}
+
 interface ReplayStatus { active?: boolean; blocked?: string | null; next?: number; total?: number; name?: string; stage?: string | null }
 
-const STAGES: Record<string, string> = { buscar: "Buscando al paciente en el SOM", nuevo: "Paciente nuevo", subsecuente: "Subsecuente" };
+const STAGES: Record<string, string> = { buscar: "Buscando al paciente en el SOM", nuevo: "Paciente nuevo", permitir: "Permitir sin MDA", subsecuente: "Subsecuente" };
 
 function renderProgress(replay: ReplayStatus): void {
   const total = replay.total ?? 0;
@@ -134,7 +168,7 @@ function renderProgress(replay: ReplayStatus): void {
 async function refreshStatus(): Promise<void> {
   try {
     const response = (await send({ type: "router:status" })) as { ok: boolean; lastFill: LastFillResult | null; build?: string };
-    if (response.build !== __HEKATE_BUILD__) {
+    if (response.build !== __ECHOMD_BUILD__) {
       // El popup se lee del disco al abrirse; el fondo y los scripts del portal solo al recargar la extensión.
       reloadWarning.hidden = false;
       reloadWarning.innerHTML = "<b>Recarga EchoMD.</b> ";

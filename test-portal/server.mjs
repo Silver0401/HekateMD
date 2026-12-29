@@ -77,7 +77,7 @@ const backend = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     const data = JSON.parse(body || "{}");
-    if (data.code !== "HEKATE01") return response.writeHead(401).end(JSON.stringify({ message: "El código es inválido o expiró" }));
+    if (data.code !== "ECHOMD01") return response.writeHead(401).end(JSON.stringify({ message: "El código es inválido o expiró" }));
     return response.end(JSON.stringify({ token: "mock-device-token", deviceId: "mock-device", expiresAt: Date.now() + 3_600_000 }));
   }
   if (request.headers["x-hekate-token"] !== "mock-device-token") {
@@ -98,6 +98,11 @@ const backend = createServer(async (request, response) => {
         id: "507f1f77bcf86cd799439013",
         prescribedAt: "2026-10-21T12:00:00.000Z",
         medications: [{ name: "Medicamento ficticio", presentation: "Tableta", dosage: "Una cada 24 horas", course: "Por 3 días" }]
+      }],
+      studyRequests: [{
+        id: "507f1f77bcf86cd799439014",
+        requestedAt: "2026-10-22T09:30:00.000Z",
+        studies: [{ name: "Biometría hemática", observations: "Ayuno de 8 horas." }, { name: "Glucosa", observations: "Tomar muestra matutina." }]
       }]
     }));
   }

@@ -9,7 +9,7 @@ import { RECIPE_VERSION, type DraftRecipeStep, type RecipeStep, type TransformSp
 
 declare global {
   interface Window {
-    __hekateRecorder?: { setCount(count: number): void };
+    __echomdRecorder?: { setCount(count: number): void };
   }
 }
 
@@ -24,8 +24,8 @@ const CLICKABLE = "button, a, [role=button], [role=tab], input[type=submit], inp
  * content script vuelve a montar este panel con el conteo acumulado.
  */
 export function mountRecorder(initialCount: number): { ok: boolean; message: string } {
-  if (window.__hekateRecorder) {
-    window.__hekateRecorder.setCount(initialCount);
+  if (window.__echomdRecorder) {
+    window.__echomdRecorder.setCount(initialCount);
     return { ok: true, message: "Grabación activa." };
   }
 
@@ -33,16 +33,16 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
   const documents = new Set<Document>();
   const observers: MutationObserver[] = [];
   const host = document.createElement("div");
-  host.id = "hekate-recorder";
+  host.id = "echomd-recorder";
   host.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = panel();
   document.documentElement.append(host);
-  const count = shadow.querySelector<HTMLElement>("#hekate-record-count")!;
-  const feedback = shadow.querySelector<HTMLElement>("#hekate-record-feedback")!;
+  const count = shadow.querySelector<HTMLElement>("#echomd-record-count")!;
+  const feedback = shadow.querySelector<HTMLElement>("#echomd-record-feedback")!;
   const setCount = (value: number) => { count.textContent = `${value} paso${value === 1 ? "" : "s"}`; };
   setCount(initialCount);
-  window.__hekateRecorder = { setCount };
+  window.__echomdRecorder = { setCount };
   // El último paso de la página anterior (p. ej. su Guardar) puede llegar al fondo después de abrir esta:
   // se vuelve a leer el total unos instantes después para que el contador no se quede atrás.
   for (const delay of [400, 1_200, 3_000]) {
@@ -147,11 +147,11 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
   };
 
   attach(document);
-  shadow.querySelector("#hekate-record-cancel")!.addEventListener("click", () => {
+  shadow.querySelector("#echomd-record-cancel")!.addEventListener("click", () => {
     void chrome.runtime.sendMessage({ type: "rec:clear" });
     close();
   });
-  shadow.querySelector("#hekate-record-stop")!.addEventListener("click", () => void review());
+  shadow.querySelector("#echomd-record-stop")!.addEventListener("click", () => void review());
 
   function attach(current: Document): void {
     if (documents.has(current)) return;
@@ -167,8 +167,8 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
 
   function attachFrames(current: Document): void {
     for (const frame of Array.from(current.querySelectorAll<HTMLIFrameElement | HTMLFrameElement>("iframe, frame"))) {
-      if (frame.dataset.hekateWatched) continue;
-      frame.dataset.hekateWatched = "1";
+      if (frame.dataset.echomdWatched) continue;
+      frame.dataset.echomdWatched = "1";
       const tryAttach = () => {
         try { if (frame.contentDocument) attach(frame.contentDocument); } catch { /* Marco de otro origen: requiere permiso explícito. */ }
       };
@@ -197,23 +197,23 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     detach();
     host.style.cssText = "position:fixed;inset:0 0 auto auto;z-index:2147483647";
     shadow.innerHTML = reviewPanel();
-    const slots = shadow.querySelector<HTMLElement>("#hekate-slots")!;
-    const clicks = shadow.querySelector<HTMLElement>("#hekate-clicks")!;
+    const slots = shadow.querySelector<HTMLElement>("#echomd-slots")!;
+    const clicks = shadow.querySelector<HTMLElement>("#echomd-clicks")!;
     steps.forEach((step, index) => {
       if (step.action === "set") slots.append(slotRow(step, index));
       else clicks.append(clickRow(step, index));
     });
     if (!clicks.children.length) clicks.innerHTML = "<p>Sin clics grabados.</p>";
-    shadow.querySelector("#hekate-review-cancel")!.addEventListener("click", () => {
+    shadow.querySelector("#echomd-review-cancel")!.addEventListener("click", () => {
       void chrome.runtime.sendMessage({ type: "rec:clear" });
       close();
     });
-    shadow.querySelector("#hekate-recipe-save")!.addEventListener("click", () => void save(steps));
+    shadow.querySelector("#echomd-recipe-save")!.addEventListener("click", () => void save(steps));
   }
 
   async function save(steps: DraftRecipeStep[]): Promise<void> {
-    const name = shadow.querySelector<HTMLInputElement>("#hekate-recipe-name")!.value.trim();
-    const saveFeedback = shadow.querySelector<HTMLElement>("#hekate-review-feedback")!;
+    const name = shadow.querySelector<HTMLInputElement>("#echomd-recipe-name")!.value.trim();
+    const saveFeedback = shadow.querySelector<HTMLElement>("#echomd-review-feedback")!;
     if (!name) {
       saveFeedback.textContent = "Escribe el nombre del escenario.";
       return;
@@ -237,7 +237,7 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
         portal: { origin: first.origin, path: first.path },
         steps: persisted,
         timeoutMs: 15_000,
-        isDefault: shadow.querySelector<HTMLInputElement>("#hekate-recipe-default")!.checked,
+        isDefault: shadow.querySelector<HTMLInputElement>("#echomd-recipe-default")!.checked,
         createdAt: now,
         updatedAt: now
       });
@@ -253,7 +253,7 @@ export function mountRecorder(initialCount: number): { ok: boolean; message: str
     detach();
     fields.clear();
     host.remove();
-    delete window.__hekateRecorder;
+    delete window.__echomdRecorder;
   }
 
   return { ok: true, message: "Grabación activa. Completa el recorrido con el paciente de prueba." };
@@ -387,11 +387,11 @@ function transformsFromRow(row: HTMLElement): TransformSpec[] {
 }
 
 function panel(): string {
-  return `${styles()}<aside class="mini"><h1>Grabando recorrido</h1><p>Usa el paciente de prueba. Puedes guardar secciones y cambiar de página: la grabación continúa.</p><strong id="hekate-record-count">0 pasos</strong><p id="hekate-record-feedback" role="status"></p><div><button id="hekate-record-cancel" type="button">Cancelar</button><button id="hekate-record-stop" class="primary" type="button">Terminar y revisar</button></div></aside>`;
+  return `${styles()}<aside class="mini"><h1>Grabando recorrido</h1><p>Usa el paciente de prueba. Puedes guardar secciones y cambiar de página: la grabación continúa.</p><strong id="echomd-record-count">0 pasos</strong><p id="echomd-record-feedback" role="status"></p><div><button id="echomd-record-cancel" type="button">Cancelar</button><button id="echomd-record-stop" class="primary" type="button">Terminar y revisar</button></div></aside>`;
 }
 
 function reviewPanel(): string {
-  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="hekate-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="hekate-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><h2>Campos</h2><section id="hekate-slots"></section><h2>Clics</h2><p>EchoMD pulsa sola todos los botones, incluidos los de guardar.</p><section id="hekate-clicks"></section><p id="hekate-review-feedback" role="status"></p><div><button id="hekate-review-cancel" type="button">Descartar</button><button id="hekate-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
+  return `${styles()}<aside class="review"><h1>Revisar recorrido</h1><p>Los valores visibles se descartan al guardar, salvo los marcados como fijos.</p><label>Escenario<input id="echomd-recipe-name" value="Escenario ${location.host}" /></label><label class="check"><input id="echomd-recipe-default" type="checkbox" checked /> Recorrido predeterminado para la pantalla inicial</label><h2>Campos</h2><section id="echomd-slots"></section><h2>Clics</h2><p>EchoMD pulsa sola todos los botones, incluidos los de guardar.</p><section id="echomd-clicks"></section><p id="echomd-review-feedback" role="status"></p><div><button id="echomd-review-cancel" type="button">Descartar</button><button id="echomd-recipe-save" class="primary" type="button">Guardar recorrido</button></div></aside>`;
 }
 
 function styles(): string {

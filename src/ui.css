@@ -45,6 +45,8 @@ svg.icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stro
 .secondary:hover { background: var(--surface); }
 .text-button { min-height: 2.25rem; padding: 0 .5rem; border: 0; color: var(--muted); background: transparent; font-size: .82rem; font-weight: 600; text-decoration: underline; text-underline-offset: .2rem; }
 .text-button.accent { color: var(--primary); font-weight: 700; }
+.danger-button { width: 100%; min-height: 2.65rem; padding: .65rem 1.1rem; border: 1px solid var(--error); border-radius: .5rem; color: var(--error-ink); background: var(--error-soft); font-weight: 700; }
+.danger-button:hover { background: oklch(0.91 0.06 25); }
 .icon-button { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 0; border-radius: .5rem; color: var(--muted); background: transparent; }
 .icon-button:hover { background: var(--surface); }
 .indicator { display: inline-flex; align-items: center; min-height: 1.5rem; padding: .2rem .6rem; border-radius: 999px; color: var(--muted); background: var(--surface); font-size: .75rem; font-weight: 700; }
