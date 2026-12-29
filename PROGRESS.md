@@ -5,6 +5,7 @@
 - Se corrigió el paso «Tipo de consulta» de «Subsecuente»: conserva `source` fijo `"2"` cuando la opción existe y usa `PRIMERA VISITA` como respaldo textual cuando no aparece.
 - Se añadió una prueba que cubre la ausencia de la opción fija, el respaldo por texto y la preferencia por el valor fijo cuando está disponible.
 - Verificación real: `npm run typecheck` terminó correctamente y `npm test` aprobó 52/52 pruebas (sin fallos).
+- Con autorización del dueño se generó `release/echomd-store-0.5.5.zip` desde `c6ec385` y pasaron 11/11 E2E en una copia aislada. Pendiente: subirlo a Chrome Web Store.
 
 ## 2026-12-29 - Versión 0.5.4
 

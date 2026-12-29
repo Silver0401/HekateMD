@@ -4,7 +4,7 @@
 
 ## Estado actual
 
-EchoMD 0.5.5 inicia el flujo SOM directamente en el buscador, agrega el recorrido «Permitir sin MDA», muestra solicitudes de estudio y permite abortar un registro desde el popup. El paso «Tipo de consulta» de «Subsecuente» conserva el valor fijo `"2"` cuando existe y respalda por texto `PRIMERA VISITA` cuando no aparece. El aborto elimina la sesión antes de avisar a la pestaña y detiene las acciones posteriores; no deshace lo que el portal ya guardó. Conserva sin cambios las rutas y encabezado `/hekate-*` / `x-hekate-token` del backend Cronos y el ID persistido `hekate-portales`. El código 0.5.5 está en la rama `feat/portal-multipagina` de GitHub; el paquete de tienda 0.5.5 aún no se genera ni se sube.
+EchoMD 0.5.5 inicia el flujo SOM directamente en el buscador, agrega el recorrido «Permitir sin MDA», muestra solicitudes de estudio y permite abortar un registro desde el popup. El paso «Tipo de consulta» de «Subsecuente» conserva el valor fijo `"2"` cuando existe y respalda por texto `PRIMERA VISITA` cuando no aparece. El aborto elimina la sesión antes de avisar a la pestaña y detiene las acciones posteriores; no deshace lo que el portal ya guardó. Conserva sin cambios las rutas y encabezado `/hekate-*` / `x-hekate-token` del backend Cronos y el ID persistido `hekate-portales`. El código 0.5.5 está en la rama `feat/portal-multipagina` de GitHub; el paquete de tienda 0.5.5 está generado y pendiente de subir.
 
 Subsecuente incluye siete pasos de antecedentes equivalentes a los de alta antes de «Tipo de consulta»; `skipTo` permite omitir el grupo si la consulta ya está disponible. Marcar «no proporcionó datos» podría reemplazar antecedentes anteriores; falta confirmar el comportamiento en el SOM real con un paciente ficticio.
 
@@ -16,20 +16,25 @@ Los teléfonos se normalizan antes de llenar el portal como `52` más 10 dígito
 - `npm test`: 52 pruebas unitarias aprobadas.
 - `node --check EchoMDTester/server.js`: correcto.
 - `node --check test-portal/server.mjs`: correcto.
-- Las E2E y el build de tienda se ejecutaron por última vez antes de este cambio, con 0.5.4 o anterior; no se repitieron para 0.5.5.
-- `release/echomd-store-0.5.5.zip` está pendiente de generar con `npm run package:store`.
+- `npm run test:e2e`: 11 pruebas aprobadas con la 0.5.5 el 2026-12-29, en una copia del commit `c6ec385`. Ninguna cubre un combo que solo tenga PRIMERA VISITA; ese caso tiene cobertura unitaria.
+- `release/echomd-store-0.5.5.zip` generado el 2026-12-29 a las 17:21 desde `c6ec385`; `dist/` contiene ese build de tienda.
 - Los E2E usan recorridos equivalentes a los incluidos; `builtin:som-permitir` coincide en pasos, IDs y formato de teléfono, pero solo tiene cobertura unitaria.
 - No se ha probado en el SOM real.
 - Versión actual: `0.5.5`.
 
 ## Siguiente acción
 
-1. Generar `release/echomd-store-0.5.5.zip` con `npm run package:store`, cargar `dist/` en Chrome y probar con un paciente ficticio en el SOM, incluido uno con antecedentes ya capturados; después subir el paquete a Chrome Web Store.
+1. Subir `release/echomd-store-0.5.5.zip` a Chrome Web Store. Cargar `dist/` en Chrome y probar con un paciente ficticio en el SOM, incluido uno con antecedentes ya capturados.
 2. Desplegar en Cronos el cambio de `studyRequests` (sin commit en el worktree `wt-nutricion`); sin él la sección muestra «Cronos aún no envía las solicitudes de estudio».
 3. Confirmar en el SOM real que el modal de teléfono desde la tarjeta usa este recorrido y estos IDs.
 4. Confirmar manualmente el aborto durante un postback: conserva lo guardado, pero no retoma después de recargar.
 5. Confirmar que pantallas, modales, catálogos y tiempos funcionan; ajustar el timeout JSON si algún paso real supera 10 s.
 6. Identificar el origen exacto de cualquier iframe cross-origin antes de solicitar un permiso mínimo.
+7. Decidir las correcciones señaladas por la revisión automática del 2026-12-29 (sin aplicar):
+   - «Permitir sin MDA»: si el portal repinta los resultados, el botón Consulta Médica «nuevo» podría ser el de la tarjeta de otro paciente (`src/content/som-branch.ts`).
+   - Una tarjeta sin fecha de nacimiento se acepta solo por nombre (`src/recipes/som-flow.ts`).
+   - Un teléfono de menos de 10 dígitos se envía incompleto con prefijo 52 en vez de preguntarse (`phoneMx`).
+   - La fecha de la receta se inserta sin escapar si no es válida (`src/clinic/index.ts`).
 
 ## Cómo probar
 
